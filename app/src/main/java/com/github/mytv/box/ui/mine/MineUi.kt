@@ -60,6 +60,7 @@ import com.github.mytv.box.ui.theme.LocalIsTv
 import com.github.mytv.box.ui.theme.LocalReduceMotion
 import com.github.mytv.box.ui.theme.Space
 import com.github.mytv.box.ui.theme.glassColor
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.tvFocus
 
 /*
@@ -80,12 +81,14 @@ fun GlassChip(
     leading: ImageVector? = null,
 ) {
     if (LocalIsTv.current) {
-        FilterChip(
-            selected = selected, onClick = onClick,
-            label = { Text(label, maxLines = 1) },
-            leadingIcon = leading?.let { { Icon(it, null, Modifier.size(18.dp)) } },
-            modifier = modifier.tvFocus(RoundedCornerShape(8.dp)),
-        )
+        ExactFocusSize {
+            FilterChip(
+                selected = selected, onClick = onClick,
+                label = { Text(label, maxLines = 1) },
+                leadingIcon = leading?.let { { Icon(it, null, Modifier.size(18.dp)) } },
+                modifier = modifier.tvFocus(RoundedCornerShape(8.dp)),
+            )
+        }
         return
     }
     val c = MaterialTheme.colorScheme

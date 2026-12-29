@@ -61,6 +61,7 @@ import com.github.mytv.box.ui.components.GlassFieldShape
 import com.github.mytv.box.ui.components.glassFieldColors
 import com.github.mytv.box.ui.theme.LocalIsTv
 import com.github.mytv.box.ui.theme.Space
+import com.github.mytv.box.ui.vod.panelRowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 import java.util.Locale
 
@@ -125,7 +126,7 @@ internal fun SyncSwitchRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .tvFocus(RoundedCornerShape(20.dp), scale = 1.02f)
+            .panelRowFocus()
             .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .heightIn(min = Space.RowMin)
             .padding(horizontal = 20.dp, vertical = 10.dp),

@@ -121,6 +121,7 @@ import com.github.mytv.box.ui.vod.RawConfigRoute
 import com.github.mytv.box.ui.vod.SiteAvatar
 import com.github.mytv.box.ui.vod.Tone
 import com.github.mytv.box.ui.vod.latencyText
+import com.github.mytv.box.ui.vod.panelRowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 import com.github.mytv.box.vod.SiteEntry
 import com.github.mytv.box.vod.SiteSort
@@ -735,7 +736,7 @@ private fun DetailRow(
     val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.tvFocus(RoundedCornerShape(20.dp), 1.02f).clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.panelRowFocus().clickable(onClick = onClick) else Modifier)
             .heightIn(min = Space.RowMin)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

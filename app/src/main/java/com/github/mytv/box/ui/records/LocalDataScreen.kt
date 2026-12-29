@@ -55,6 +55,7 @@ import com.github.mytv.box.ui.components.GlassPanel
 import com.github.mytv.box.ui.components.PanelDivider
 import com.github.mytv.box.ui.components.PanelRow
 import com.github.mytv.box.ui.mine.GroupLabel
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.tvFocus
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -141,14 +142,16 @@ fun LocalDataScreen(container: AppContainer, back: () -> Unit) {
             GroupLabel("历史保留条数")
             GlassPanel {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        HISTORY_LIMITS.forEachIndexed { i, n ->
-                            SegmentedButton(
-                                selected = settings.historyLimit == n || (n == -1 && settings.historyLimit <= 0),
-                                onClick = { scope.launch { container.settings.setHistoryLimit(n) } },
-                                shape = SegmentedButtonDefaults.itemShape(i, HISTORY_LIMITS.size),
-                                modifier = Modifier.tvFocus(RoundedCornerShape(50)),
-                            ) { Text(if (n < 0) "不限" else "$n") }
+                    ExactFocusSize {
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            HISTORY_LIMITS.forEachIndexed { i, n ->
+                                SegmentedButton(
+                                    selected = settings.historyLimit == n || (n == -1 && settings.historyLimit <= 0),
+                                    onClick = { scope.launch { container.settings.setHistoryLimit(n) } },
+                                    shape = SegmentedButtonDefaults.itemShape(i, HISTORY_LIMITS.size),
+                                    modifier = Modifier.tvFocus(SegmentedButtonDefaults.itemShape(i, HISTORY_LIMITS.size)),
+                                ) { Text(if (n < 0) "不限" else "$n") }
+                            }
                         }
                     }
                     Text("超出的旧记录在下次播放时清掉；收藏不受影响。", style = hint, color = MaterialTheme.colorScheme.onSurfaceVariant)

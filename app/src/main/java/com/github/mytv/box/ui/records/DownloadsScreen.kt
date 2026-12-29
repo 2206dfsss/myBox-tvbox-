@@ -232,7 +232,7 @@ private fun TaskRow(t: DownloadTask, onPlay: () -> Unit, onPause: () -> Unit, on
         onClick = { if (playable) onPlay() else if (t.state == DownloadState.PAUSED || t.state == DownloadState.FAILED) onResume() else onPause() },
         shape = if (tv) shape else RectangleShape,
         color = if (tv) c.surfaceContainerLow else Color.Transparent,
-        modifier = if (tv) Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).tvFocus(shape, 1.02f) else Modifier.fillMaxWidth(),
+        modifier = if (tv) Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp).tvFocus(shape, 1.02f) else Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(start = if (tv) 14.dp else 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

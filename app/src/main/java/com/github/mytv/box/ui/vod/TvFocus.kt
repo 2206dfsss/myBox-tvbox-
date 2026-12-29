@@ -3,8 +3,10 @@ package com.github.mytv.box.ui.vod
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusEventModifierNode
@@ -18,11 +20,13 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -36,13 +40,19 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.invalidatePlacement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.mytv.box.ui.theme.LocalIsTv
+import com.github.mytv.box.ui.theme.Space
 import kotlinx.coroutines.launch
 
 /**
  * 电视焦点三件套（设计稿 tv.html）：放大 1.08 倍、3 dp 白色描边、主色外发光；手机上获得焦点（键盘）时只加描边。
- * 放在可点击元素的外层：先 `tvFocus`，再 clickable / Card。
+ * 放在可点击元素的外层：先 `tvFocus`，再 clip / glass / clickable / Card；裁剪写在它前面的话，放大的部分会被自己裁掉。
+ * 会裁剪的面板（Card、GlassPanel）里的整行用 [rowFocus]，横排卡片用 `ShelfRow` 给两头留出放大的地方。
+ *
+ * 8% 是给海报定的：整行宽的东西照样放大，两边要各伸出去三四十 dp，盖住旁边的内容、伸出屏幕。
+ * 所以每边最多长出 [MaxGrowth]，再大的元素放大倍数自动变小。
  *
  * 电视上外发光下面再垫一层同形状的底色：透明的列表行、文字按钮如果不垫，阴影的本影会从内容底下透出来，
  * 成了焦点框里一块发暗的矩形。海报卡片这类不透明的内容盖住底色，看不出差别。
@@ -51,7 +61,40 @@ import kotlinx.coroutines.launch
  * 没拿到过焦点的卡片不建图形层、也不建动画对象。
  */
 fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(12.dp), scale: Float = 1.08f): Modifier =
-    this then FocusLiftElement(shape, scale) then FocusFrameElement(shape)
+    this then FocusLiftElement(shape, scale) then FocusFrameElement(shape, row = false, inset = 0.dp)
+
+/**
+ * 面板里整行宽的列表项的焦点样式：垫一层淡底色加描边，不放大、不投影，内容不会伸出面板被裁掉。
+ * [inset] 是描边离行边缘的距离：行紧贴大圆角面板的边时留一点，首尾两行的描边才不会被面板的圆角切掉。
+ */
+fun Modifier.rowFocus(shape: Shape = RoundedCornerShape(12.dp), inset: Dp = 0.dp): Modifier =
+    this then FocusFrameElement(shape, row = true, inset)
+
+/** 玻璃面板（[Space.Panel] 圆角）里一行的 [rowFocus]：描边与面板的圆角同心。 */
+fun Modifier.panelRowFocus(): Modifier = rowFocus(PanelRowShape, PanelRowInset)
+
+private val PanelRowInset = 4.dp
+private val PanelRowShape = RoundedCornerShape(Space.Panel - PanelRowInset)
+
+/**
+ * 电视上让 [content] 里的 Material 控件按画出来的大小占位，手机上不变。
+ * 它们默认至少占 48 dp（手指要点得中），比这小的控件（键盘的键、小圆点、筛选标签、34 dp 高的按钮）焦点框会比自己大一圈，压到旁边。
+ */
+@Composable
+internal fun ExactFocusSize(content: @Composable () -> Unit) {
+    val min = if (LocalIsTv.current) Dp.Unspecified else LocalMinimumInteractiveComponentSize.current
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides min, content = content)
+}
+
+/** 拿到焦点时叠放的层级。Material 的分段按钮给选中项 5，要比它高，描边才不会被旁边的选中项盖住。 */
+private const val FocusZ = 10f
+
+/** 放大时每边最多长出这么多。海报（150 × 225 dp）和横版卡片（260 dp 宽）放大 8% 都在这个范围里。 */
+internal val MaxGrowth = 12.dp
+
+/** 长边 [side] px 的元素实际放大到多少倍：不超过 [scale]，每边也不多长出 [limit] px。 */
+internal fun cappedScale(scale: Float, side: Int, limit: Float): Float =
+    if (side <= 0) scale else minOf(scale, 1f + 2 * limit / side)
 
 /** 焦点卡片在放大倍数为 [scale] 时的样子，不需要真的拿到焦点：给着色器预热画样品用，画法必须和 [tvFocus] 一致。 */
 @Composable
@@ -72,12 +115,26 @@ private fun GraphicsLayerScope.glow(outline: Shape, color: Color) {
     spotShadowColor = color
 }
 
-/** 垫一层底色（[base] 为 null 时不垫），画内容，再沿内侧描边。 */
-private fun ContentDrawScope.drawFocused(shape: Shape, base: Color?, frame: Color) {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    if (base != null) drawOutline(outline, base)
-    drawContent()
-    drawFrame(outline, frame, 3.dp.toPx())
+/** 垫一层底色（[base] 为 null 时不垫），画内容，再沿内侧描边；底色和描边都离边缘 [inset] px。 */
+private fun ContentDrawScope.drawFocused(shape: Shape, base: Color?, frame: Color, inset: Float = 0f) {
+    val area = Size(size.width - inset * 2, size.height - inset * 2)
+    if (area.minDimension <= 0f) {
+        drawContent()
+        return
+    }
+    val outline = shape.createOutline(area, layoutDirection, this)
+    if (base != null) translate(inset, inset) { drawOutline(outline, base) }
+    if (inset > 0f) {
+        // 点击高亮铺满整行，不裁的话描边外面会露出一圈浅色的直角边
+        val inside = Path().apply {
+            addOutline(outline)
+            translate(Offset(inset, inset))
+        }
+        clipPath(inside) { this@drawFocused.drawContent() }
+    } else {
+        drawContent()
+    }
+    translate(inset, inset) { drawFrame(outline, area, frame, 3.dp.toPx()) }
 }
 
 private data class FocusLiftElement(val shape: Shape, val scale: Float) : ModifierNodeElement<FocusLiftNode>() {
@@ -92,14 +149,15 @@ private data class FocusLiftElement(val shape: Shape, val scale: Float) : Modifi
     }
 }
 
-private data class FocusFrameElement(val shape: Shape) : ModifierNodeElement<FocusFrameNode>() {
-    override fun create() = FocusFrameNode(shape)
+private data class FocusFrameElement(val shape: Shape, val row: Boolean, val inset: Dp) : ModifierNodeElement<FocusFrameNode>() {
+    override fun create() = FocusFrameNode(shape, row, inset)
 
-    override fun update(node: FocusFrameNode) = node.update(shape)
+    override fun update(node: FocusFrameNode) = node.update(shape, row, inset)
 
     override fun InspectorInfo.inspectableProperties() {
-        name = "tvFocusFrame"
+        name = if (row) "rowFocus" else "tvFocusFrame"
         properties["shape"] = shape
+        properties["inset"] = inset
     }
 }
 
@@ -143,9 +201,14 @@ private class FocusLiftNode(private var shape: Shape, private var scale: Float) 
                 placeable.place(0, 0)
             } else {
                 val glow = if (focused) currentValueOf(MaterialTheme.LocalMaterialTheme).colorScheme.primary else null
-                placeable.placeWithLayer(0, 0) {
-                    scaleX = anim.value
-                    scaleY = anim.value
+                val peak = cappedScale(scale, maxOf(placeable.width, placeable.height), MaxGrowth.toPx())
+                // 动画走的是 1 → scale，按比例换算到 1 → peak，封了顶的也一样平滑
+                val ratio = if (scale > 1f) (peak - 1f) / (scale - 1f) else 1f
+                // 间距比放大量小的时候（键盘、标签），后画的邻居会压住描边：拿着焦点的画在最上面
+                placeable.placeWithLayer(0, 0, zIndex = if (focused) FocusZ else 0f) {
+                    val now = 1f + (anim.value - 1f) * ratio
+                    scaleX = now
+                    scaleY = now
                     if (glow != null) glow(this@FocusLiftNode.shape, glow)
                 }
             }
@@ -162,15 +225,17 @@ private class FocusLiftNode(private var shape: Shape, private var scale: Float) 
     }
 }
 
-/** 底色与描边，画在放大层里面，跟着一起缩放。 */
-private class FocusFrameNode(private var shape: Shape) :
+/** 底色与描边。[tvFocus] 的画在放大层里面，跟着一起缩放；[row] 是 [rowFocus] 的样子：底色只是薄薄一层，托住面板自己的颜色。 */
+private class FocusFrameNode(private var shape: Shape, private var row: Boolean, private var inset: Dp) :
     Modifier.Node(), FocusEventModifierNode, DrawModifierNode, CompositionLocalConsumerModifierNode {
     private var focused = false
 
     override val shouldAutoInvalidate get() = focused
 
-    fun update(shape: Shape) {
+    fun update(shape: Shape, row: Boolean, inset: Dp) {
         this.shape = shape
+        this.row = row
+        this.inset = inset
     }
 
     override fun onFocusEvent(focusState: FocusState) {
@@ -186,7 +251,12 @@ private class FocusFrameNode(private var shape: Shape) :
         }
         val tv = currentValueOf(LocalIsTv)
         val colors = currentValueOf(MaterialTheme.LocalMaterialTheme).colorScheme
-        drawFocused(shape, if (tv) colors.surfaceContainerHighest else null, if (tv) Color.White else colors.primary)
+        val base = when {
+            row -> colors.onSurface.copy(alpha = if (tv) .12f else .08f)
+            tv -> colors.surfaceContainerHighest
+            else -> null
+        }
+        drawFocused(shape, base, if (tv) Color.White else colors.primary, inset.toPx())
     }
 
     override fun onDetach() {
@@ -198,10 +268,10 @@ private class FocusFrameNode(private var shape: Shape) :
     }
 }
 
-/** 沿 [outline] 内侧描一圈 [width] 宽的边（和 `Modifier.border` 一样不超出边界）。 */
-private fun DrawScope.drawFrame(outline: Outline, color: Color, width: Float) {
+/** 沿 [outline]（大小是 [area]）内侧描一圈 [width] 宽的边（和 `Modifier.border` 一样不超出边界）。 */
+private fun DrawScope.drawFrame(outline: Outline, area: Size, color: Color, width: Float) {
     val inset = Offset(width / 2, width / 2)
-    val inner = Size(size.width - width, size.height - width)
+    val inner = Size(area.width - width, area.height - width)
     if (inner.minDimension <= 0f) return
     when (outline) {
         is Outline.Rectangle -> drawRect(color, inset, inner, style = Stroke(width))

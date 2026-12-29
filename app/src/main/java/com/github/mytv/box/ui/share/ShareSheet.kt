@@ -69,6 +69,7 @@ import com.github.mytv.box.ui.navigation.UrlPlayerRoute
 import com.github.mytv.box.ui.remote.NearbyTvsRoute
 import com.github.mytv.box.ui.theme.LocalIsTv
 import com.github.mytv.box.ui.vod.LocalPathStatus
+import com.github.mytv.box.ui.vod.rowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 import kotlinx.coroutines.launch
 
@@ -255,7 +256,7 @@ private fun ShareContent(
                         ),
                         modifier = Modifier
                             .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
-                            .tvFocus(RoundedCornerShape(16.dp), 1.02f)
+                            .rowFocus(RoundedCornerShape(16.dp))
                             .clickable(enabled = enabled) { onAction(action) },
                     )
                 }

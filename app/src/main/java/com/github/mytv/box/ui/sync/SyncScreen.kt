@@ -75,6 +75,7 @@ import com.github.mytv.box.ui.navigation.Navigator
 import com.github.mytv.box.ui.theme.LocalIsTv
 import com.github.mytv.box.ui.theme.PanelShape
 import com.github.mytv.box.ui.theme.glassPrimary
+import com.github.mytv.box.ui.vod.panelRowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 
 /**
@@ -208,7 +209,7 @@ private fun StatusCard(state: SyncUiState, onSync: () -> Unit, onChange: () -> U
             Text(state.message.ifBlank { "还没有同步过" }, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp))
             // 同步的设备：点一下改这台设备的名字
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).tvFocus(RoundedCornerShape(12.dp), 1.02f).clickable(onClick = onRename).padding(vertical = 4.dp),
+                Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp), 1.02f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onRename).padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.Devices, null, Modifier.size(18.dp), tint = fg.copy(alpha = .85f))
@@ -333,7 +334,7 @@ internal fun SetupChooser(nav: Navigator, intro: Boolean) {
 private fun ChoiceRow(icon: ImageVector, title: String, detail: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().tvFocus(RoundedCornerShape(20.dp), scale = 1.02f).clickable(onClick = onClick)
+        modifier.fillMaxWidth().panelRowFocus().clickable(onClick = onClick)
             .heightIn(min = 68.dp).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

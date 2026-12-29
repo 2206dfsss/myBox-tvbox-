@@ -50,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.tvFocus
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -365,11 +366,13 @@ private fun ComposerIcon(
     onClick: () -> Unit,
     enabled: Boolean,
 ) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(40.dp).tvFocus(CircleShape, 1.06f).semantics { contentDescription = description },
-    ) {
-        Icon(icon, description, Modifier.size(21.dp))
+    ExactFocusSize {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(40.dp).tvFocus(CircleShape, 1.06f).semantics { contentDescription = description },
+        ) {
+            Icon(icon, description, Modifier.size(21.dp))
+        }
     }
 }

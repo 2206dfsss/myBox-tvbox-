@@ -79,6 +79,7 @@ import com.github.mytv.box.ui.theme.Space
 import com.github.mytv.box.ui.theme.frosted
 import com.github.mytv.box.ui.theme.glass
 import com.github.mytv.box.ui.theme.sheetGlassColor
+import com.github.mytv.box.ui.vod.panelRowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
@@ -142,9 +143,32 @@ fun AmbientScaffold(
                     start = padding.calculateStartPadding(dir), top = padding.calculateTopPadding(),
                     end = padding.calculateEndPadding(dir), bottom = padding.calculateBottomPadding() + barInset,
                 )
-                Box(Modifier.fillMaxSize().blurSource(haze)) { content(inner) }
+                Box(Modifier.fillMaxSize().blurSource(haze)) { TvBelowTopBar(inner, content) }
             }
         }
+    }
+}
+
+/**
+ * 电视上把 [content] 整个放到顶栏下面，交给它的边距里不再有顶栏高度；手机上原样交给它（内容要从顶栏下面穿过）。
+ *
+ * 列表如果铺满整屏、只用 contentPadding 让出顶栏，它的矩形就从屏幕顶端开始，把返回按钮也包在里面：
+ * 焦点在返回按钮上按下键时，系统认为列表不在按钮「下面」，焦点永远进不了列表。
+ */
+@Composable
+fun TvBelowTopBar(padding: PaddingValues, content: @Composable (PaddingValues) -> Unit) {
+    if (!LocalIsTv.current) {
+        content(padding)
+        return
+    }
+    val dir = LocalLayoutDirection.current
+    Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+        content(
+            PaddingValues(
+                start = padding.calculateStartPadding(dir), end = padding.calculateEndPadding(dir),
+                bottom = padding.calculateBottomPadding(),
+            ),
+        )
     }
 }
 
@@ -238,7 +262,7 @@ fun PanelRow(
     val c = MaterialTheme.colorScheme
     Row(
         modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.tvFocus(RoundedCornerShape(20.dp), 1.02f).clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.panelRowFocus().clickable(onClick = onClick) else Modifier)
             .heightIn(min = Space.RowMin)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

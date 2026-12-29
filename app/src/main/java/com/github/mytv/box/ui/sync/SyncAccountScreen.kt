@@ -56,6 +56,7 @@ import com.github.mytv.box.ui.components.GlassFieldShape
 import com.github.mytv.box.ui.components.glassFieldColors
 import com.github.mytv.box.ui.navigation.Navigator
 import com.github.mytv.box.ui.theme.LocalIsTv
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.tvFocus
 import kotlinx.coroutines.launch
 
@@ -175,30 +176,34 @@ fun SyncAccountScreen(container: AppContainer, nav: Navigator, kind: String) {
     SyncScaffold(title, nav::back) { _ ->
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (tv) PhoneHint { nav.replace(SyncTvSetupRoute) }
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SyncBackendKind.entries.forEachIndexed { i, k ->
-                    SegmentedButton(
-                        selected = k == backend,
-                        onClick = { if (k != backend) nav.replace(SyncAccountRoute(k.id)) },
-                        shape = SegmentedButtonDefaults.itemShape(i, SyncBackendKind.entries.size),
-                        modifier = Modifier.tvFocus(RoundedCornerShape(50)),
-                    ) { Text(k.label) }
+            ExactFocusSize {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SyncBackendKind.entries.forEachIndexed { i, k ->
+                        SegmentedButton(
+                            selected = k == backend,
+                            onClick = { if (k != backend) nav.replace(SyncAccountRoute(k.id)) },
+                            shape = SegmentedButtonDefaults.itemShape(i, SyncBackendKind.entries.size),
+                            modifier = Modifier.tvFocus(SegmentedButtonDefaults.itemShape(i, SyncBackendKind.entries.size)),
+                        ) { Text(k.label) }
+                    }
                 }
             }
             if (backend == SyncBackendKind.WebDav) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DavPreset.entries.forEach { p ->
-                        FilterChip(
-                            selected = preset == p,
-                            onClick = {
-                                val current = url.trim()
-                                if (current.isEmpty() || DavPreset.entries.any { it.url == current }) url = p.url
-                                preset = p
-                                result = null
-                            },
-                            label = { Text(p.label) },
-                            modifier = Modifier.tvFocus(RoundedCornerShape(10.dp)),
-                        )
+                        ExactFocusSize {
+                            FilterChip(
+                                selected = preset == p,
+                                onClick = {
+                                    val current = url.trim()
+                                    if (current.isEmpty() || DavPreset.entries.any { it.url == current }) url = p.url
+                                    preset = p
+                                    result = null
+                                },
+                                label = { Text(p.label) },
+                                modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                            )
+                        }
                     }
                 }
                 TextField(

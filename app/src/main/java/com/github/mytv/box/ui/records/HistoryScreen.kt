@@ -377,14 +377,14 @@ fun HistoryScreen(container: AppContainer, open: (NavKey) -> Unit, back: () -> U
                             },
                             onDelete = { delete(listOf(r)) },
                             onHide = { hide(listOf(r)) },
-                            // 每个日期分组拼成一张玻璃面板；电视保持原来的透明行
-                            modifier = Modifier.padding(horizontal = if (tv) 8.dp else 16.dp)
+                            // 每个日期分组拼成一张玻璃面板；电视保持原来的透明行，页边要够焦点行放大，否则描边会顶出屏幕
+                            modifier = Modifier.padding(horizontal = 16.dp)
                                 .then(if (tv) Modifier else Modifier.glassSegment(i, list.size)),
                         )
                     }
                 }
                 if (tv) item {
-                    Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    com.github.mytv.box.ui.home.KeyHintRow(Modifier.padding(20.dp)) {
                         com.github.mytv.box.ui.home.KeyHint("OK", "打开详情")
                         com.github.mytv.box.ui.home.KeyHint("菜单", "删除 / 移出继续观看")
                     }

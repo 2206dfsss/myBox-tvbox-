@@ -146,6 +146,7 @@ import com.github.mytv.box.tvbox.VodClass
 import com.github.mytv.box.tvbox.VodItem
 import com.github.mytv.box.ui.components.RowReveal
 import com.github.mytv.box.ui.components.SectionTitle
+import com.github.mytv.box.ui.components.ShelfRow
 import com.github.mytv.box.ui.components.rememberRowReveal
 import com.github.mytv.box.ui.components.rememberShelfState
 import com.github.mytv.box.ui.components.rememberStage
@@ -272,8 +273,9 @@ internal fun DoubanBoardRow(
     Column {
         CatalogRowHead(def.title, "更多", { onMore(section.copy(title = def.title)) }, tv, tag = { RowSourceTag(def.sourceLabel, catalog = true) })
         if (def.tags.size > 1) {
-            LazyRow(
+            ShelfRow(
                 state = rememberShelfState(ChipStep, tv),
+                bleed = Space.Page,
                 contentPadding = pad,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 10.dp),
@@ -288,7 +290,7 @@ internal fun DoubanBoardRow(
             )
             return@Column
         }
-        LazyRow(state = shelf, horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 14.dp), contentPadding = pad) {
+        ShelfRow(state = shelf, bleed = Space.Page, horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 14.dp), contentPadding = pad) {
             items(section.items, key = { it.id }, contentType = { ListTypes.PosterCard }) { item ->
                 CatalogPosterCard(item, width = if (tv) 138.dp else 108.dp) { onItem(item) }
             }

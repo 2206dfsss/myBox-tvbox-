@@ -492,7 +492,9 @@ private fun FilterChips(entries: List<SiteEntry>, current: SiteFilter, glass: Bo
                 if (glass) {
                     GlassChip(f == current, { onPick(f) }, "${f.label} $n")
                 } else {
-                    FilterChip(selected = f == current, onClick = { onPick(f) }, label = { Text("${f.label} $n") }, modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)))
+                    ExactFocusSize {
+                        FilterChip(selected = f == current, onClick = { onPick(f) }, label = { Text("${f.label} $n") }, modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)))
+                    }
                 }
             }
         }
@@ -675,12 +677,11 @@ private fun WidePanel(
                 }
                 Spacer(Modifier.height(8.dp))
                 FilterChips(m.entries, filter) { filter = it }
-                Spacer(Modifier.height(4.dp))
-                LazyColumn(Modifier.weight(1f)) {
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp)) {
                     items(filtered, key = { it.key }) { e -> SiteRow(e, e.key == m.currentSite, e.key in m.testing, a, onFocus = { focused = it }) }
                 }
                 if (tv) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    com.github.mytv.box.ui.home.KeyHintRow(Modifier.padding(top = 8.dp)) {
                         com.github.mytv.box.ui.home.KeyHint("OK", "切换到此站点")
                         com.github.mytv.box.ui.home.KeyHint("长按 OK", "置顶、测速、隐藏")
                         com.github.mytv.box.ui.home.KeyHint("返回", "关闭")

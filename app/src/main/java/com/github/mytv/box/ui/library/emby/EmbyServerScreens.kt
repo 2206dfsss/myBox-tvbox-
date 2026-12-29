@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.background
@@ -79,6 +78,7 @@ import com.github.mytv.box.media.emby.EmbyServer
 import com.github.mytv.box.media.emby.EmbyUser
 import com.github.mytv.box.media.emby.QuickConnectState
 import com.github.mytv.box.media.emby.ServerKind
+import com.github.mytv.box.ui.components.ShelfRow
 import com.github.mytv.box.ui.library.EmbyLoginRoute
 import com.github.mytv.box.ui.library.common.Fmt
 import com.github.mytv.box.ui.library.common.FocusBox
@@ -269,7 +269,7 @@ fun EmbyLoginScreen(container: AppContainer, nav: Navigator, route: EmbyLoginRou
             }
             if (users.isNotEmpty() && mode == 0) {
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    ShelfRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                         items(users, key = { it.id }) { u ->
                             val image = connector?.userImageUrl(server, u)
                             UserChip(u.name, image, selected = username == u.name) { username = u.name; password = "" }

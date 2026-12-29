@@ -67,6 +67,7 @@ import com.github.mytv.box.data.ConfigState
 import com.github.mytv.box.data.db.VodCollect
 import com.github.mytv.box.data.db.VodRecord
 import com.github.mytv.box.ui.components.SectionTitle
+import com.github.mytv.box.ui.components.ShelfRow
 import com.github.mytv.box.ui.home.ContinueCard
 import com.github.mytv.box.ui.navigation.DetailRoute
 import com.github.mytv.box.ui.navigation.DownloadsRoute
@@ -79,7 +80,9 @@ import com.github.mytv.box.ui.navigation.VodPlayerRoute
 import com.github.mytv.box.ui.theme.GlassLevel
 import com.github.mytv.box.ui.theme.Space
 import com.github.mytv.box.ui.theme.glass
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.WidthClass
+import com.github.mytv.box.ui.vod.rowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 import com.github.mytv.box.ui.vod.widthClass
 import com.github.mytv.box.vod.RecordGroups
@@ -229,14 +232,16 @@ fun MineOverview(container: AppContainer, data: MineData, open: (NavKey) -> Unit
             }
             OverviewCard(Icons.Rounded.Storage, "本机数据", Modifier.weight(1f)) {
                 Text("历史保留条数", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    HISTORY_LIMITS.forEachIndexed { i, n ->
-                        SegmentedButton(
-                            selected = settings.historyLimit == n || (n == -1 && settings.historyLimit <= 0),
-                            onClick = { scope.launch { container.settings.setHistoryLimit(n) } },
-                            shape = SegmentedButtonDefaults.itemShape(i, HISTORY_LIMITS.size),
-                            modifier = Modifier.tvFocus(RoundedCornerShape(50)),
-                        ) { Text(if (n < 0) "不限" else "$n") }
+                ExactFocusSize {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        HISTORY_LIMITS.forEachIndexed { i, n ->
+                            SegmentedButton(
+                                selected = settings.historyLimit == n || (n == -1 && settings.historyLimit <= 0),
+                                onClick = { scope.launch { container.settings.setHistoryLimit(n) } },
+                                shape = SegmentedButtonDefaults.itemShape(i, HISTORY_LIMITS.size),
+                                modifier = Modifier.tvFocus(SegmentedButtonDefaults.itemShape(i, HISTORY_LIMITS.size)),
+                            ) { Text(if (n < 0) "不限" else "$n") }
+                        }
                     }
                 }
                 Text(
@@ -356,7 +361,7 @@ fun VodMineSection(container: AppContainer, open: (NavKey) -> Unit, top: (@Compo
                     Text("继续观看", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     TextButton(onClick = { open(HistoryRoute) }, modifier = Modifier.tvFocus(RoundedCornerShape(50))) { Text("全部") }
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                ShelfRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                     items(data.continueList, key = { it.id }) { r ->
                         ContinueCard(
                             r, Modifier.width(200.dp),
@@ -407,7 +412,7 @@ private fun TvOverview(data: MineData, free: Long, open: (NavKey) -> Unit) {
             Text("继续观看", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             TextButton(onClick = { open(HistoryRoute) }, modifier = Modifier.tvFocus(RoundedCornerShape(50))) { Text("全部") }
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+        ShelfRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
             items(data.continueList, key = { it.id }) { r ->
                 ContinueCard(
                     r, Modifier.width(240.dp),
@@ -424,7 +429,7 @@ private fun TvOverview(data: MineData, free: Long, open: (NavKey) -> Unit) {
     if (updates.isEmpty()) {
         Text("还没有追更的剧。在详情页点「追更」即可。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+        ShelfRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
             items(updates, key = { it.id }) { c ->
                 FollowUpdateCard(c, data.newEpisodes(c), wide = true) { open(DetailRoute(c.sourceKey, c.vodId, c.name, c.pic)) }
             }
@@ -537,6 +542,6 @@ private fun EntryRow(icon: ImageVector, title: String, subtitle: String, badge: 
             }
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.tvFocus(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        modifier = Modifier.rowFocus().clickable(onClick = onClick),
     )
 }

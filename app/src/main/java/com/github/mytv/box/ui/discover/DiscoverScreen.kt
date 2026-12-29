@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -102,6 +101,7 @@ import com.github.mytv.box.ui.components.GlassBottomSheet
 import com.github.mytv.box.ui.components.ListTypes
 import com.github.mytv.box.ui.components.ListWindows
 import com.github.mytv.box.ui.components.MessageBox
+import com.github.mytv.box.ui.components.ShelfRow
 import com.github.mytv.box.ui.components.WarmTexts
 import com.github.mytv.box.ui.components.rememberShelfState
 import com.github.mytv.box.ui.library.LibrarySettingsRoute
@@ -113,6 +113,7 @@ import com.github.mytv.box.ui.theme.LocalIsTv
 import com.github.mytv.box.ui.theme.SectionTitleStyle
 import com.github.mytv.box.ui.theme.Space
 import com.github.mytv.box.ui.vod.CornerBadge
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.openable
 import com.github.mytv.box.ui.vod.tvFocus
 import com.github.mytv.box.vod.catalog.CatalogGenreCard
@@ -559,18 +560,20 @@ private fun TvHeroDots(count: Int, selected: Int, onSelect: (Int) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(count) { index ->
             val shape = CircleShape
-            Surface(
-                onClick = { onSelect(index) },
-                shape = shape,
-                color = if (index == selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = .38f),
-                modifier = Modifier.size(28.dp).tvFocus(shape, 1.15f),
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier.size(if (index == selected) 9.dp else 6.dp)
-                            .clip(CircleShape)
-                            .background(if (index == selected) MaterialTheme.colorScheme.onPrimary else Color.White),
-                    )
+            ExactFocusSize {
+                Surface(
+                    onClick = { onSelect(index) },
+                    shape = shape,
+                    color = if (index == selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = .38f),
+                    modifier = Modifier.size(28.dp).tvFocus(shape, 1.15f),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.size(if (index == selected) 9.dp else 6.dp)
+                                .clip(CircleShape)
+                                .background(if (index == selected) MaterialTheme.colorScheme.onPrimary else Color.White),
+                        )
+                    }
                 }
             }
         }
@@ -602,8 +605,9 @@ internal fun AiringRow(section: CatalogSection, tv: Boolean, onDetail: (CatalogI
                 )
             }
         } else {
-            LazyRow(
+            ShelfRow(
                 state = rememberShelfState((if (tv) 178.dp else 100.dp) + rowGap(tv), tv),
+                bleed = Space.Page,
                 horizontalArrangement = Arrangement.spacedBy(rowGap(tv)),
                 contentPadding = PaddingValues(horizontal = pad),
             ) {
@@ -664,8 +668,9 @@ internal fun PosterRow(
     WarmPosterTexts(section.items)
     Column {
         CatalogRowHead(title, action, onMore, tv, tag)
-        LazyRow(
+        ShelfRow(
             state = rememberShelfState((if (tv) 138.dp else 108.dp) + rowGap(tv), tv),
+            bleed = Space.Page,
             horizontalArrangement = Arrangement.spacedBy(rowGap(tv)),
             contentPadding = PaddingValues(horizontal = rowPadding(tv)),
         ) {
@@ -687,8 +692,9 @@ internal fun LandscapeRow(
     WarmPosterTexts(section.items)
     Column {
         CatalogRowHead(section.title, "更多", onMore, tv, tag)
-        LazyRow(
+        ShelfRow(
             state = rememberShelfState((if (tv) 238.dp else 176.dp) + rowGap(tv), tv),
+            bleed = Space.Page,
             horizontalArrangement = Arrangement.spacedBy(rowGap(tv)),
             contentPadding = PaddingValues(horizontal = rowPadding(tv)),
         ) {
@@ -703,8 +709,9 @@ internal fun LandscapeRow(
 internal fun GenreRow(section: CatalogSection, tv: Boolean, onGenre: (CatalogGenreCard) -> Unit, onMore: () -> Unit) {
     Column {
         CatalogRowHead(section.title, "全部题材", onMore, tv)
-        LazyRow(
+        ShelfRow(
             state = rememberShelfState(176.dp + rowGap(tv), tv),
+            bleed = Space.Page,
             horizontalArrangement = Arrangement.spacedBy(rowGap(tv)),
             contentPadding = PaddingValues(horizontal = rowPadding(tv)),
         ) {
@@ -860,9 +867,9 @@ internal fun CatalogLandscapeCard(item: CatalogItem, width: Dp, onClick: () -> U
 internal fun GenreCard(card: CatalogGenreCard, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     Row(
-        Modifier.width(176.dp).height(86.dp).clip(shape)
+        Modifier.width(176.dp).height(86.dp).tvFocus(shape).clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .tvFocus(shape).clickable(onClick = onClick)
+            .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1144,13 +1151,12 @@ internal fun GenreSheet(
                 Text(card.countLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("按 TMDB 热门度排序；点条目查看详情，再回到自己的站点找片源。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(10.dp))
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(112.dp),
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
             ) {
                 gridItems(card.items, key = { it.id }) { item ->
                     CatalogPosterCard(item, width = 112.dp, onClick = { onDetail(item) })
@@ -1172,13 +1178,12 @@ internal fun CatalogListSheet(
         Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).padding(horizontal = 16.dp)) {
             Text(section.title, style = MaterialTheme.typography.titleLarge)
             section.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Spacer(Modifier.height(10.dp))
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(112.dp),
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
             ) {
                 gridItems(section.items, key = { it.id }) { item ->
                     CatalogPosterCard(item, width = 112.dp, onClick = { onDetail(item) })
@@ -1214,10 +1219,9 @@ internal fun AiringCalendarSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(10.dp))
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 var any = false
@@ -1279,7 +1283,7 @@ private fun CalendarDayHead(day: LocalDate?) {
 private fun CalendarRow(item: CatalogItem, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).tvFocus(shape, 1.02f).clickable(onClick = onClick)
+        Modifier.fillMaxWidth().tvFocus(shape, 1.02f).clip(shape).clickable(onClick = onClick)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1353,10 +1357,10 @@ private fun CatalogSearchSheet(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(112.dp),
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 10.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
                 ) {
                     gridItems(state.results, key = { it.id }) { item ->
                         CatalogPosterCard(item, width = 112.dp, onClick = { onOpenItem(item) })

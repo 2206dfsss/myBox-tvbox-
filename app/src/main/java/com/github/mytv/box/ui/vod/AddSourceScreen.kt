@@ -322,7 +322,7 @@ fun AddSourceScreen(container: AppContainer, initialUrl: String?, back: () -> Un
                         recent.forEachIndexed { i, r ->
                             if (i > 0) PanelDivider()
                             Row(
-                                Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(20.dp), 1.02f)
+                                Modifier.fillMaxWidth().panelRowFocus()
                                     .clickable { url = r.url; if (name.isBlank()) name = r.name }
                                     .heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,

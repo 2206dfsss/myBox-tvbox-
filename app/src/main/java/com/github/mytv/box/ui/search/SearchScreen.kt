@@ -158,6 +158,7 @@ import com.github.mytv.box.ui.theme.Space
 import com.github.mytv.box.ui.theme.glass
 import com.github.mytv.box.ui.vod.CardStyle
 import com.github.mytv.box.ui.vod.EmptyState
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.RemoteKeyboard
 import com.github.mytv.box.ui.vod.SiteAvatar
 import com.github.mytv.box.ui.vod.Tone
@@ -608,8 +609,8 @@ private fun StreamProgress(ui: SearchUiState, modifier: Modifier = Modifier) {
 @Composable
 private fun SiteRail(ui: SearchUiState, vm: SearchViewModel, modifier: Modifier = Modifier) {
     Column(modifier.glass(PanelShape)) {
-        Text("站点", style = SectionTitleStyle.copy(fontSize = 17.sp, lineHeight = 24.sp), modifier = Modifier.padding(start = 18.dp, top = 16.dp, bottom = 8.dp))
-        LazyColumn(Modifier.fillMaxHeight(), contentPadding = PaddingValues(bottom = 10.dp)) {
+        Text("站点", style = SectionTitleStyle.copy(fontSize = 17.sp, lineHeight = 24.sp), modifier = Modifier.padding(start = 18.dp, top = 16.dp, bottom = 4.dp))
+        LazyColumn(Modifier.fillMaxHeight(), contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp)) {
             item {
                 SiteRailRow("全部", "${ui.hits.size}", null, ui.siteTab == null, false) {
                     vm.selectSiteTab(null)
@@ -1059,11 +1060,13 @@ private fun FailedSites(ui: SearchUiState, vm: SearchViewModel) {
                     Text(f.site.name, style = BodyStyle.copy(lineHeight = 20.sp), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(f.error ?: "失败", style = NoteStyle, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                FilledTonalButton(
-                    onClick = { vm.retry(f.site.key) },
-                    contentPadding = PaddingValues(horizontal = 14.dp),
-                    modifier = Modifier.height(34.dp).tvFocus(RoundedCornerShape(50)),
-                ) { Text("重试") }
+                ExactFocusSize {
+                    FilledTonalButton(
+                        onClick = { vm.retry(f.site.key) },
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier.height(34.dp).tvFocus(RoundedCornerShape(50)),
+                    ) { Text("重试") }
+                }
                 TextButton(onClick = { vm.exclude(f.site.key) }, modifier = Modifier.tvFocus(RoundedCornerShape(50))) { Text("排除") }
             }
         }
@@ -1209,7 +1212,6 @@ private fun TvSearch(vm: SearchViewModel, open: (NavKey) -> Unit) {
                     )
                     Spacer(Modifier.height(6.dp))
                     ProgressCells(ui)
-                    Spacer(Modifier.height(10.dp))
                     if (!ui.running && ui.merged.isEmpty()) {
                         EmptyState(
                             Icons.Rounded.SearchOff, "没找到「${ui.keyword}」", "换个关键词试试，或去发现页的目录里找找。",
@@ -1220,6 +1222,8 @@ private fun TvSearch(vm: SearchViewModel, open: (NavKey) -> Unit) {
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(120.dp),
+                            // 网格会裁掉上下边以外的东西，首末两行得留出焦点放大的地方
+                            contentPadding = PaddingValues(vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                             cacheWindow = ListWindows.Grid,

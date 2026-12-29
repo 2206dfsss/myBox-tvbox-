@@ -76,7 +76,8 @@ import com.github.mytv.box.ui.player.ExternalPlayers
 import com.github.mytv.box.ui.player.formatTime
 import com.github.mytv.box.ui.remote.RemoteControlRoute
 import com.github.mytv.box.ui.remote.message
-import com.github.mytv.box.ui.remote.rowFocus
+import com.github.mytv.box.ui.vod.ExactFocusSize
+import com.github.mytv.box.ui.vod.rowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -279,23 +280,27 @@ fun CastPanelContent(
             listOf(ExternalPlayer.MX, ExternalPlayer.Kodi, ExternalPlayer.Reex, ExternalPlayer.VLC).forEach { p ->
                 val has = p in installed
                 // 手机（设计稿 `.chip`）：半透明底、没有描边的胶囊
+                ExactFocusSize {
+                    AssistChip(
+                        onClick = { onExternal(p) },
+                        label = { Text(if (has) p.label else "${p.label}（未安装）") },
+                        enabled = has && info?.url != null,
+                        leadingIcon = if (p == ExternalPlayer.VLC && info?.headers?.isNotEmpty() == true) ({ Icon(Icons.Rounded.WarningAmber, null, Modifier.size(AssistChipDefaults.IconSize)) }) else null,
+                        modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                        shape = if (tv) AssistChipDefaults.shape else RoundedCornerShape(20.dp),
+                        colors = glassAssistChipColors(), border = glassAssistChipBorder(has && info?.url != null),
+                    )
+                }
+            }
+            ExactFocusSize {
                 AssistChip(
-                    onClick = { onExternal(p) },
-                    label = { Text(if (has) p.label else "${p.label}（未安装）") },
-                    enabled = has && info?.url != null,
-                    leadingIcon = if (p == ExternalPlayer.VLC && info?.headers?.isNotEmpty() == true) ({ Icon(Icons.Rounded.WarningAmber, null, Modifier.size(AssistChipDefaults.IconSize)) }) else null,
+                    onClick = { onExternal(null) }, label = { Text("其它应用…") }, enabled = info?.url != null,
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(AssistChipDefaults.IconSize)) },
                     modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
                     shape = if (tv) AssistChipDefaults.shape else RoundedCornerShape(20.dp),
-                    colors = glassAssistChipColors(), border = glassAssistChipBorder(has && info?.url != null),
+                    colors = glassAssistChipColors(), border = glassAssistChipBorder(info?.url != null),
                 )
             }
-            AssistChip(
-                onClick = { onExternal(null) }, label = { Text("其它应用…") }, enabled = info?.url != null,
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(AssistChipDefaults.IconSize)) },
-                modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
-                shape = if (tv) AssistChipDefaults.shape else RoundedCornerShape(20.dp),
-                colors = glassAssistChipColors(), border = glassAssistChipBorder(info?.url != null),
-            )
         }
         Text("VLC 不能带请求头，需要鉴权的线路可能打不开。", style = MaterialTheme.typography.bodySmall, color = dim)
 

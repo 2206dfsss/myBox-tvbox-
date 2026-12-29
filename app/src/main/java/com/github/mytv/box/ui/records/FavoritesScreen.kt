@@ -4,7 +4,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -89,6 +87,7 @@ import com.github.mytv.box.data.ConfigState
 import com.github.mytv.box.data.db.VodCollect
 import com.github.mytv.box.ui.components.AmbientScaffold
 import com.github.mytv.box.ui.components.GlassIconButton
+import com.github.mytv.box.ui.components.shelfScroll
 import com.github.mytv.box.ui.mine.GlassChip
 import com.github.mytv.box.ui.mine.GlassSearchField
 import com.github.mytv.box.ui.navigation.DetailRoute
@@ -311,7 +310,7 @@ fun FavoritesScreen(container: AppContainer, followOnly: Boolean, open: (NavKey)
                 item(span = { GridItemSpan(maxLineSpan) }, key = "chips") {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.padding(top = 4.dp).shelfScroll(),
                     ) {
                         GlassChip(kind == CollectKind.All && !onlyFollow, { kind = CollectKind.All; onlyFollow = false }, "全部 ${all.size}")
                         GlassChip(onlyFollow, { onlyFollow = true; kind = CollectKind.All }, "追更 ${all.count { it.collect.follow }}")

@@ -71,8 +71,10 @@ import com.github.mytv.box.tvbox.Site
 import com.github.mytv.box.tvbox.VodClass
 import com.github.mytv.box.ui.components.ListTypes
 import com.github.mytv.box.ui.components.ListWindows
+import com.github.mytv.box.ui.components.ShelfRow
 import com.github.mytv.box.ui.components.rememberShelfState
 import com.github.mytv.box.ui.components.rememberTextWarmer
+import com.github.mytv.box.ui.theme.Space
 import com.github.mytv.box.ui.theme.ThemedBlock
 import com.github.mytv.box.ui.theme.themedItem
 import com.github.mytv.box.ui.discover.AiringRow
@@ -418,7 +420,7 @@ private fun TvRecContent(
             if (continueList.isNotEmpty()) themedItem(contentType = ListTypes.LandscapeCard) {
                 Column {
                     Text("继续观看", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 10.dp))
-                    LazyRow(state = rememberShelfState(280.dp, true), horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp)) {
+                    ShelfRow(state = rememberShelfState(280.dp, true), bleed = Space.Page, horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                         itemsIndexed(continueList, key = { _, r -> r.id }, contentType = { _, _ -> ListTypes.LandscapeCard }) { i, r ->
                             ContinueCard(
                                 r, Modifier.width(260.dp), onClick = { resume(open, r) },
@@ -443,7 +445,7 @@ private fun TvRecContent(
                         val style = remember(row) { styleOf(row).let { if (it.isList) CardStyle.Default else it } }
                         val w = if (style.ratio >= 1.2f) 260.dp else if (style.isOval) 130.dp else 150.dp
                         WarmVodTexts(row)
-                        LazyRow(state = rememberShelfState(w + 20.dp, true), horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 10.dp, horizontal = 4.dp)) {
+                        ShelfRow(state = rememberShelfState(w + 20.dp, true), bleed = Space.Page, horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
                             itemsIndexed(row, key = { i, it -> "${it.vodId}#$i" }, contentType = { _, _ -> ListTypes.VodCard }) { i, item ->
                                 Box(
                                     Modifier.width(w)

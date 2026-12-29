@@ -1,8 +1,5 @@
 package com.github.mytv.box.ui.remote
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +15,6 @@ import com.github.mytv.box.ui.library.common.ListIcon
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -43,19 +39,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.mytv.box.ui.theme.LocalIsTv
+import com.github.mytv.box.ui.vod.rowFocus
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -64,21 +58,6 @@ import java.util.Locale
 // ---------------------------------------------------------------------------------------------
 // 远程管理几个页面共用的小部件：设置行、开关行、「最近收到」条目、改名 / 输入对话框。
 // ---------------------------------------------------------------------------------------------
-
-/**
- * 整行宽的列表项的焦点样式：换底色加描边，不放大、不投影。
- * （海报和按钮用的 tvFocus 会放大 8%，整行放大后左边被卡片裁掉，投影还会透过透明的行底色。）
- */
-@Composable
-fun Modifier.rowFocus(shape: Shape = RoundedCornerShape(12.dp)): Modifier {
-    val tv = LocalIsTv.current
-    var focused by remember { mutableStateOf(false) }
-    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = if (tv) .12f else .08f)
-    val stroke = if (tv) Color.White else MaterialTheme.colorScheme.primary
-    return this
-        .onFocusChanged { focused = it.hasFocus }
-        .then(if (focused) Modifier.background(highlight, shape).border(BorderStroke(if (tv) 3.dp else 2.dp, stroke), shape) else Modifier)
-}
 
 /** 「21:42」；不是今天的加日期「11月10日 21:42」。 */
 fun shortTime(ms: Long, now: Long = System.currentTimeMillis()): String {

@@ -91,6 +91,7 @@ import com.github.mytv.box.ui.theme.PanelShape
 import com.github.mytv.box.ui.theme.Space
 import com.github.mytv.box.ui.theme.glass
 import com.github.mytv.box.ui.theme.glassSegment
+import com.github.mytv.box.ui.vod.panelRowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -212,7 +213,7 @@ private fun SetRow(
 ) {
     Row(
         modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.tvFocus(RoundedCornerShape(20.dp), 1.02f).clickable(enabled = enabled, role = role, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.panelRowFocus().clickable(enabled = enabled, role = role, onClick = onClick) else Modifier)
             .heightIn(min = Space.RowMin)
             .padding(horizontal = 22.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

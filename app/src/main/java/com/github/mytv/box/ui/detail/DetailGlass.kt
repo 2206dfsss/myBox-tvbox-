@@ -132,6 +132,7 @@ import com.github.mytv.box.ui.theme.frosted
 import com.github.mytv.box.ui.theme.glass
 import com.github.mytv.box.ui.theme.glassOver
 import com.github.mytv.box.ui.theme.glassPrimary
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.SkeletonBox
 import com.github.mytv.box.ui.vod.VodCard
 import com.github.mytv.box.ui.vod.latencyText
@@ -576,15 +577,17 @@ private fun DescriptionSection(d: VodDetail, ui: DetailUiState) {
             "简介",
             trailing = if (douban != null && site.isNotEmpty()) {
                 {
-                    SingleChoiceSegmentedButtonRow(Modifier.padding(end = 12.dp)) {
-                        SegmentedButton(
-                            selected = !fromDouban, onClick = { showDouban = false }, shape = SegmentedButtonDefaults.itemShape(0, 2),
-                            modifier = Modifier.tvFocus(RoundedCornerShape(50)),
-                        ) { Text("站点") }
-                        SegmentedButton(
-                            selected = fromDouban, onClick = { showDouban = true }, shape = SegmentedButtonDefaults.itemShape(1, 2),
-                            modifier = Modifier.tvFocus(RoundedCornerShape(50)),
-                        ) { Text("豆瓣") }
+                    ExactFocusSize {
+                        SingleChoiceSegmentedButtonRow(Modifier.padding(end = 12.dp)) {
+                            SegmentedButton(
+                                selected = !fromDouban, onClick = { showDouban = false }, shape = SegmentedButtonDefaults.itemShape(0, 2),
+                                modifier = Modifier.tvFocus(SegmentedButtonDefaults.itemShape(0, 2)),
+                            ) { Text("站点") }
+                            SegmentedButton(
+                                selected = fromDouban, onClick = { showDouban = true }, shape = SegmentedButtonDefaults.itemShape(1, 2),
+                                modifier = Modifier.tvFocus(SegmentedButtonDefaults.itemShape(1, 2)),
+                            ) { Text("豆瓣") }
+                        }
                     }
                 }
             } else {

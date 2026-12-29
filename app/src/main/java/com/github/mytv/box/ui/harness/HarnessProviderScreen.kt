@@ -1,6 +1,5 @@
 package com.github.mytv.box.ui.harness
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -65,8 +64,10 @@ import com.github.mytv.box.ui.components.PanelDivider
 import com.github.mytv.box.ui.components.PanelRow
 import com.github.mytv.box.ui.components.SectionTitle
 import com.github.mytv.box.ui.components.glassFieldColors
+import com.github.mytv.box.ui.components.shelfScroll
 import com.github.mytv.box.ui.theme.LocalIsTv
 import com.github.mytv.box.ui.theme.Space
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.tvFocus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -379,22 +380,24 @@ private fun ProviderForm(
             Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("协议", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().shelfScroll(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ProviderKind.entries.forEach { k ->
-                        FilterChip(
-                            selected = kind == k,
-                            onClick = {
-                                if (kind != k) {
-                                    if (baseUrl.isBlank() || baseUrl == kind.defaultBaseUrl) baseUrl = k.defaultBaseUrl
-                                    kind = k
-                                    availableModels = emptyList()
-                                }
-                            },
-                            label = { Text(k.label) },
-                            modifier = Modifier.tvFocus(RoundedCornerShape(50)),
-                        )
+                        ExactFocusSize {
+                            FilterChip(
+                                selected = kind == k,
+                                onClick = {
+                                    if (kind != k) {
+                                        if (baseUrl.isBlank() || baseUrl == kind.defaultBaseUrl) baseUrl = k.defaultBaseUrl
+                                        kind = k
+                                        availableModels = emptyList()
+                                    }
+                                },
+                                label = { Text(k.label) },
+                                modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                            )
+                        }
                     }
                 }
                 Text(
@@ -434,16 +437,18 @@ private fun ProviderForm(
                 }
                 if (availableModels.isNotEmpty()) {
                     Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        Modifier.fillMaxWidth().shelfScroll(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         availableModels.forEach { m ->
-                            FilterChip(
-                                selected = model == m,
-                                onClick = { model = m },
-                                label = { Text(m, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                modifier = Modifier.tvFocus(RoundedCornerShape(50)),
-                            )
+                            ExactFocusSize {
+                                FilterChip(
+                                    selected = model == m,
+                                    onClick = { model = m },
+                                    label = { Text(m, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                                )
+                            }
                         }
                     }
                 }
@@ -474,24 +479,26 @@ private fun ProviderForm(
                 )
                 Text("推理级别（选择即保存）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().shelfScroll(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ReasoningLevel.entries.forEach { level ->
-                        FilterChip(
-                            selected = reasoningLevel == level,
-                            onClick = {
-                                reasoningLevel = level
-                                // 已保存的端点选中后立即写入本机，避免只改界面状态、对话仍用旧级别
-                                if (!isNew) {
-                                    manager.store.updateProfile(profile.id) { it.copy(reasoningLevel = level) }
-                                    status = "推理级别已设为「${level.label}」并立即生效"
-                                    statusOk = null
-                                }
-                            },
-                            label = { Text(level.label) },
-                            modifier = Modifier.tvFocus(RoundedCornerShape(50)),
-                        )
+                        ExactFocusSize {
+                            FilterChip(
+                                selected = reasoningLevel == level,
+                                onClick = {
+                                    reasoningLevel = level
+                                    // 已保存的端点选中后立即写入本机，避免只改界面状态、对话仍用旧级别
+                                    if (!isNew) {
+                                        manager.store.updateProfile(profile.id) { it.copy(reasoningLevel = level) }
+                                        status = "推理级别已设为「${level.label}」并立即生效"
+                                        statusOk = null
+                                    }
+                                },
+                                label = { Text(level.label) },
+                                modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                            )
+                        }
                     }
                 }
                 Text(

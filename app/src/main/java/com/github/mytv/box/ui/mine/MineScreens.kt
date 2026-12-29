@@ -138,6 +138,7 @@ import com.github.mytv.box.ui.theme.glass
 import com.github.mytv.box.ui.vod.SiteAvatar
 import com.github.mytv.box.ui.vod.WidthClass
 import com.github.mytv.box.ui.vod.latencyText
+import com.github.mytv.box.ui.vod.rowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 import com.github.mytv.box.ui.vod.widthClass
 import com.github.mytv.box.update.UpdateUiState
@@ -610,7 +611,7 @@ private fun TvNavRow(icon: ImageVector, title: String, subtitle: String? = null,
             }
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.tvFocus(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        modifier = Modifier.rowFocus().clickable(onClick = onClick),
     )
 }
 

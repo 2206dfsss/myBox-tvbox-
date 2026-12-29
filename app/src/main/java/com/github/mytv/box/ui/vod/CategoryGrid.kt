@@ -452,19 +452,25 @@ private fun FilterChipRow(
         val index = g.values.indexOfFirst { it.value == current }
         if (index >= 0) rowState.animateScrollToItem((index - 1).coerceAtLeast(0))
     }
-    LazyRow(modifier.focusGroup(), state = rowState, horizontalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 6.dp)) {
+    LazyRow(
+        modifier.focusGroup(), state = rowState, horizontalArrangement = Arrangement.spacedBy(if (tv) 8.dp else 6.dp),
+        // 左边紧挨着组名，不能像 ShelfRow 那样伸出去，只留出焦点放大的几 dp
+        contentPadding = PaddingValues(horizontal = if (tv) 4.dp else 0.dp),
+    ) {
         items(g.values, key = { it.value + "#" + it.name }) { v ->
             val sel = v.value == current
-            FilterChip(
-                selected = sel,
-                onClick = { onFilter(g.key, v.value) },
-                label = { Text(v.name, maxLines = 1) },
-                leadingIcon = if (sel) {
-                    { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) }
-                } else null,
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer),
-                modifier = if (tv) Modifier.tvFocus(RoundedCornerShape(8.dp), scale = 1.04f) else Modifier,
-            )
+            ExactFocusSize {
+                FilterChip(
+                    selected = sel,
+                    onClick = { onFilter(g.key, v.value) },
+                    label = { Text(v.name, maxLines = 1) },
+                    leadingIcon = if (sel) {
+                        { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) }
+                    } else null,
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    modifier = if (tv) Modifier.tvFocus(RoundedCornerShape(8.dp), scale = 1.04f) else Modifier,
+                )
+            }
         }
     }
 }
@@ -523,7 +529,7 @@ private fun TvFilterBar(
             ) {
                 Column(Modifier.padding(vertical = 6.dp)) {
                     groups.forEach { g ->
-                        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(g.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(48.dp), maxLines = 1)
                             FilterChipRow(g, selected[g.key] ?: defaults[g.key], onFilter, tv = true, modifier = Modifier.weight(1f))
                         }

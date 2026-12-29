@@ -280,8 +280,8 @@ private fun DriveCard(
     val title = if (drive.alias == drive.title) drive.title else "${drive.title} · ${drive.alias}"
     Column(
         modifier.fillMaxWidth()
-            .glass(shape)
             .tvFocus(shape, 1.02f)
+            .glass(shape)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyUp && event.key == Key.Menu) {
                     onMenu()

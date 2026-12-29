@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -40,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,11 +56,13 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.mytv.box.ui.navigation.SettingsRoute
 import com.github.mytv.box.ui.vod.tvFocus
+import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------------------------
 // 电视：分组、设置项、取值三级左右展开（设计稿 S18 电视）。取值直接列在右栏，不弹对话框：
@@ -119,7 +124,7 @@ fun SettingsTvScreen(ui: SettingsUiState, items: SettingsItems, env: SettingsEnv
                 Icon(Icons.Rounded.Settings, null, tint = MaterialTheme.colorScheme.primary)
                 Text("  设置", style = MaterialTheme.typography.headlineSmall)
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 28.dp)) {
                 item("#search") {
                     Row(
                         Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(14.dp), 1.04f)
@@ -173,7 +178,7 @@ fun SettingsTvScreen(ui: SettingsUiState, items: SettingsItems, env: SettingsEnv
                 val i = nodes.indexOfFirst { it.key == focusedKey }
                 if (i >= 0) listState.animateScrollToItem((i - 2).coerceAtLeast(0))
             }
-            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp)) {
+            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 28.dp)) {
                 items(nodes, key = { it.key }) { node ->
                     when (node) {
                         is SettingSection -> Text(
@@ -229,8 +234,13 @@ private fun hasValues(item: SettingItem): Boolean = item.enabled && (item is Cho
 
 @Composable
 private fun TvItemRow(item: SettingItem, focused: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    // 拿到焦点后多出一行说明，行会变高，而列表是按变高前的样子滚的：长高后再滚一次，末尾几行才露得全
+    val bring = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
     Row(
         modifier.fillMaxWidth()
+            .bringIntoViewRequester(bring)
+            .onSizeChanged { if (focused) scope.launch { bring.bringIntoView() } }
             .tvFocus(RoundedCornerShape(14.dp), 1.03f)
             .background(if (focused) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
@@ -288,7 +298,7 @@ private fun ValuesPane(
                 SearchField(query, onQuery, Modifier.focusRequester(searchFocus), placeholder = "比如「超时」")
                 if (query.isNotBlank()) {
                     val hits = search(items, query)
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp)) {
                         items(hits, key = { "${it.group?.id}/${it.item.key}" }) { hit ->
                             Column(
                                 Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp), 1.03f)
@@ -306,8 +316,8 @@ private fun ValuesPane(
             is ChoiceItem -> {
                 Text(item.title, style = MaterialTheme.typography.titleMedium)
                 item.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Spacer(Modifier.height(4.dp))
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // 上下留出焦点放大的几 dp，首尾两行的描边才不会被列表边缘裁掉
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp)) {
                     items(item.options.size) { i ->
                         val o = item.options[i]
                         val selected = i == item.selected

@@ -259,6 +259,12 @@ private fun StepRow(step: LoadStep) {
     }
 }
 
+/** 一排 [KeyHint]：放不下时整条换到下一行。用 Row 的话最后几条会被挤成一字一行。 */
+@Composable
+fun KeyHintRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) { content() }
+}
+
 @Composable
 fun KeyHint(key: String, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
@@ -851,7 +857,7 @@ private fun TvWelcome(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            KeyHintRow {
                 KeyHint("确认", "输入")
                 KeyHint("返回", "删除一个字符")
                 KeyHint("菜单", "从历史地址选择")

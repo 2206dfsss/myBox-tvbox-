@@ -70,6 +70,7 @@ import com.github.mytv.box.ui.components.PanelRow
 import com.github.mytv.box.ui.navigation.CrashReportRoute
 import com.github.mytv.box.ui.theme.LocalIsTv
 import com.github.mytv.box.ui.theme.Space
+import com.github.mytv.box.ui.vod.panelRowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -333,7 +334,7 @@ private fun PanelTitle(text: String) {
 private fun FeedbackSwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .tvFocus(RoundedCornerShape(20.dp), scale = 1.02f)
+            .panelRowFocus()
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
             .heightIn(min = Space.RowMin)
             .padding(horizontal = 20.dp, vertical = 10.dp),
@@ -357,7 +358,7 @@ private fun CheckRow(title: String, hint: String, checked: Boolean, enabled: Boo
     val dim = if (enabled) 1f else 0.5f
     Row(
         Modifier.fillMaxWidth()
-            .tvFocus(RoundedCornerShape(16.dp), scale = 1.02f)
+            .panelRowFocus()
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
             .heightIn(min = 48.dp)
             .padding(start = 10.dp, end = 22.dp),

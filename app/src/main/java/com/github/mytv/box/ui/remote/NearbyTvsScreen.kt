@@ -18,6 +18,7 @@ import com.github.mytv.box.ui.library.common.pagePadding
 import com.github.mytv.box.ui.library.common.phoneDp
 import com.github.mytv.box.ui.theme.LocalIsTv
 import com.github.mytv.box.ui.theme.glass
+import com.github.mytv.box.ui.vod.rowFocus
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues

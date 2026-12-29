@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -714,7 +715,8 @@ fun TvSeekPreview(targetMs: Long, durationMs: Long, fraction: Float, thumbnail: 
 /** 电视按键提示：控制层出现时常驻底部，与控制层一起淡出。 */
 @Composable
 fun KeyHints(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+    // 放不下时整条换行，用 Row 的话最后几条会被挤成一字一行
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         hints.forEach { (key, what) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

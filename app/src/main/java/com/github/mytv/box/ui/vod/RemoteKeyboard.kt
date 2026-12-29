@@ -103,24 +103,26 @@ fun RemoteKeyboard(
 private fun Key(label: String, modifier: Modifier, tonal: Boolean = false, primary: Boolean = false, icon: Boolean = false, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(10.dp)
-    Surface(
-        onClick = onClick,
-        shape = shape,
-        color = when {
-            primary -> c.primary
-            tonal -> c.secondaryContainer
-            else -> c.surfaceContainerHigh
-        },
-        contentColor = when {
-            primary -> c.onPrimary
-            tonal -> c.onSecondaryContainer
-            else -> c.onSurface
-        },
-        modifier = modifier.height(44.dp).tvFocus(shape, 1.12f),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (icon) Icon(Icons.AutoMirrored.Rounded.Backspace, "删除")
-            else Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+    ExactFocusSize {
+        Surface(
+            onClick = onClick,
+            shape = shape,
+            color = when {
+                primary -> c.primary
+                tonal -> c.secondaryContainer
+                else -> c.surfaceContainerHigh
+            },
+            contentColor = when {
+                primary -> c.onPrimary
+                tonal -> c.onSecondaryContainer
+                else -> c.onSurface
+            },
+            modifier = modifier.height(44.dp).tvFocus(shape, 1.12f),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (icon) Icon(Icons.AutoMirrored.Rounded.Backspace, "删除")
+                else Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            }
         }
     }
 }

@@ -120,6 +120,7 @@ import com.github.mytv.box.ui.components.GlassIconButton
 import com.github.mytv.box.ui.components.GlassPanel
 import com.github.mytv.box.ui.components.PanelDivider
 import com.github.mytv.box.ui.components.PanelRow
+import com.github.mytv.box.ui.components.ShelfRow
 import com.github.mytv.box.ui.components.StatXl
 import com.github.mytv.box.ui.home.PushDialog
 import com.github.mytv.box.ui.home.relativeDay
@@ -137,6 +138,7 @@ import com.github.mytv.box.ui.theme.glass
 import com.github.mytv.box.ui.theme.glassPrimary
 import com.github.mytv.box.ui.vod.ConfigDetailRoute
 import com.github.mytv.box.ui.vod.EmptyState
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.RawConfigRoute
 import com.github.mytv.box.ui.vod.SiteAvatar
 import com.github.mytv.box.ui.vod.SiteAvatarShapes
@@ -144,6 +146,7 @@ import com.github.mytv.box.ui.vod.LocalConfigImport
 import com.github.mytv.box.ui.vod.completeLocalConfigImport
 import com.github.mytv.box.ui.vod.importLocalConfig
 import com.github.mytv.box.ui.vod.latencyText
+import com.github.mytv.box.ui.vod.panelRowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 import com.github.mytv.box.vod.ConfigUrls
 import com.github.mytv.box.vod.db.ConfigMeta
@@ -499,7 +502,7 @@ fun SourcesScreen(container: AppContainer, open: (NavKey) -> Unit, back: () -> U
             ) {
                 // 设计稿 S05 标注 1：来源分类玻璃 Chip，数量写在 Chip 上
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ShelfRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(SourceFilter.entries.toList(), key = { it.name }) { f ->
                             GlassChip(selected = sourceFilter == f, onClick = { sourceFilter = f }, label = "${f.label} ${countOf(f)}")
                         }
@@ -813,7 +816,9 @@ private fun RepoCard(
                         style = noteStyle, color = note, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     TextButton(onClick = onReason, modifier = Modifier.tvFocus(RoundedCornerShape(50))) { Text("查看原因") }
-                    FilledTonalButton(onClick = actions.onRefresh, modifier = Modifier.height(36.dp).tvFocus(RoundedCornerShape(50)), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("重试") }
+                    ExactFocusSize {
+                        FilledTonalButton(onClick = actions.onRefresh, modifier = Modifier.height(36.dp).tvFocus(RoundedCornerShape(50)), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("重试") }
+                    }
                 }
             } else if (meta != null && meta.lastSuccess > 0) {
                 // 设计稿 S05 标注 2：四个大数字（站点、直播、解析、爬虫包）
@@ -854,22 +859,24 @@ internal fun LineGroup(
 ) {
     val c = MaterialTheme.colorScheme
     if (LocalIsTv.current) {
-        LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ShelfRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(lines, key = { it.url }) { line ->
                 val h = health[line.url]
                 val failed = h != null && !h.ok
-                FilterChip(
-                    selected = line.url == current, onClick = { onSelect(line) },
-                    label = {
-                        Text(line.name)
-                        if (h != null) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(latencyText(h.latencyMs, failed), style = MaterialTheme.typography.labelSmall, color = if (failed) c.error else c.onSurfaceVariant)
-                        }
-                    },
-                    leadingIcon = if (line.url == current) ({ Icon(Icons.Rounded.CheckCircle, null, Modifier.size(16.dp)) }) else null,
-                    modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
-                )
+                ExactFocusSize {
+                    FilterChip(
+                        selected = line.url == current, onClick = { onSelect(line) },
+                        label = {
+                            Text(line.name)
+                            if (h != null) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(latencyText(h.latencyMs, failed), style = MaterialTheme.typography.labelSmall, color = if (failed) c.error else c.onSurfaceVariant)
+                            }
+                        },
+                        leadingIcon = if (line.url == current) ({ Icon(Icons.Rounded.CheckCircle, null, Modifier.size(16.dp)) }) else null,
+                        modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                    )
+                }
             }
         }
         return
@@ -1032,7 +1039,7 @@ private fun GroupHead(text: String, hint: String? = null) {
 private fun SourceLi(avatar: @Composable () -> Unit, title: String, text: String, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(20.dp), 1.02f).clickable(onClick = onClick)
+        Modifier.fillMaxWidth().panelRowFocus().clickable(onClick = onClick)
             .heightIn(min = Space.RowMin).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),

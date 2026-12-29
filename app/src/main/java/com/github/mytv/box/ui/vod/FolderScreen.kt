@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +42,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.github.mytv.box.AppContainer
+import com.github.mytv.box.ui.components.ShelfRow
 import com.github.mytv.box.ui.home.CategoryState
 import com.github.mytv.box.ui.navigation.DetailRoute
 import com.github.mytv.box.vod.SiteKind
@@ -61,6 +61,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import com.github.mytv.box.ui.components.AmbientScaffold
 import com.github.mytv.box.ui.components.PageAction
+import com.github.mytv.box.ui.components.TvBelowTopBar
 import com.github.mytv.box.ui.theme.LocalIsTv
 import com.github.mytv.box.ui.theme.glass
 
@@ -202,7 +203,7 @@ fun FolderScreen(container: AppContainer, route: FolderRoute, open: (NavKey) -> 
                 Breadcrumbs(route.crumbs, jump)
             }
         },
-    ) { padding -> pane(padding, null) }
+    ) { padding -> TvBelowTopBar(padding) { pane(it, null) } }
 }
 
 @Composable
@@ -215,7 +216,7 @@ private fun Breadcrumbs(crumbs: List<Crumb>, onJump: (Int) -> Unit) {
     }
     val tv = LocalIsTv.current
     // 手机：40 dp 的玻璃胶囊，当前一级是 secondaryContainer 实心（设计稿 S06 `.crumb`）；放在网格页头里，左右已有页边
-    LazyRow(
+    ShelfRow(
         horizontalArrangement = Arrangement.spacedBy(if (tv) 2.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(horizontal = if (tv) 12.dp else 0.dp, vertical = 4.dp),

@@ -91,6 +91,7 @@ import com.github.mytv.box.media.MediaFileRef
 import com.github.mytv.box.ui.components.AmbientScaffold
 import com.github.mytv.box.ui.components.GlassFieldShape
 import com.github.mytv.box.ui.components.GlassPanel
+import com.github.mytv.box.ui.components.TvBelowTopBar
 import com.github.mytv.box.ui.components.glassFieldColors
 import com.github.mytv.box.ui.theme.AmbientShade
 import com.github.mytv.box.ui.theme.FilmTitleXlStyle
@@ -408,7 +409,7 @@ fun LibraryPage(
         bottomBar = bottomBar,
         snackbarHost = snackbarHost,
         floatingActionButton = floatingActionButton,
-    ) { padding -> content(padding) }
+    ) { padding -> TvBelowTopBar(padding, content) }
 }
 
 /** 页面内容的列表边距：手机左右 16 dp、底部多留一段，电视沿用安全区。 */

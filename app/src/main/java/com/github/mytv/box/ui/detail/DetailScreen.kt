@@ -128,6 +128,7 @@ import com.github.mytv.box.ui.cast.CastPanelContent
 import com.github.mytv.box.ui.components.GlassAlertDialog
 import com.github.mytv.box.ui.components.GlassBottomSheet
 import com.github.mytv.box.ui.components.GlassIconButton
+import com.github.mytv.box.ui.components.ShelfRow
 import com.github.mytv.box.ui.navigation.DetailRoute
 import com.github.mytv.box.ui.navigation.SearchQueryRoute
 import com.github.mytv.box.ui.navigation.VodPlayerRoute
@@ -139,6 +140,7 @@ import com.github.mytv.box.ui.theme.LocalReduceMotion
 import com.github.mytv.box.ui.vod.ChangeSourceSheet
 import com.github.mytv.box.ui.vod.DetailSkeleton
 import com.github.mytv.box.ui.vod.EmptyState
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.RegisterDetailOnScreen
 import com.github.mytv.box.ui.vod.SiteAvatar
 import com.github.mytv.box.ui.vod.Tone
@@ -644,11 +646,13 @@ private fun LazyListScope.episodesSection(
     item {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
             itemsIndexed(d.lines) { i, l ->
-                FilterChip(
-                    selected = i == ui.line, onClick = { vm.selectLine(i) },
-                    label = { Text("${l.flag}（${l.episodes.size}）", maxLines = 1) },
-                    modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
-                )
+                ExactFocusSize {
+                    FilterChip(
+                        selected = i == ui.line, onClick = { vm.selectLine(i) },
+                        label = { Text("${l.flag}（${l.episodes.size}）", maxLines = 1) },
+                        modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                    )
+                }
             }
         }
     }
@@ -700,30 +704,34 @@ internal fun EpisodeGrid(line: PlayLine, reverse: Boolean, grid: Boolean, record
     val cellHeight = if (v7) 50.dp else 44.dp
     Column(Modifier.padding(horizontal = if (v7) 0.dp else 16.dp)) {
         if (segments > 1) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(if (v7) 8.dp else 6.dp), contentPadding = PaddingValues(top = 6.dp, bottom = if (v7) 12.dp else 6.dp)) {
+            ShelfRow(horizontalArrangement = Arrangement.spacedBy(if (v7) 8.dp else 6.dp), contentPadding = PaddingValues(top = 6.dp, bottom = if (v7) 12.dp else 6.dp)) {
                 items(segments) { s ->
                     val part = indices.drop(s * segmentSize).take(segmentSize)
                     if (v7) {
                         // 玻璃胶囊（设计稿 `.chip.gl`）：选中是 secondaryContainer 实心
-                        FilterChip(
-                            selected = s == segment, onClick = { segment = s },
-                            label = { Text("${part.first() + 1}–${part.last() + 1}", style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp)) },
-                            shape = RoundedCornerShape(50),
-                            border = null,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = c.surfaceContainerHighest.copy(alpha = .42f),
-                                labelColor = c.onSurface,
-                                selectedContainerColor = c.secondaryContainer,
-                                selectedLabelColor = c.onSecondaryContainer,
-                            ),
-                            modifier = Modifier.height(34.dp).tvFocus(RoundedCornerShape(50)),
-                        )
+                        ExactFocusSize {
+                            FilterChip(
+                                selected = s == segment, onClick = { segment = s },
+                                label = { Text("${part.first() + 1}–${part.last() + 1}", style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp)) },
+                                shape = RoundedCornerShape(50),
+                                border = null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = c.surfaceContainerHighest.copy(alpha = .42f),
+                                    labelColor = c.onSurface,
+                                    selectedContainerColor = c.secondaryContainer,
+                                    selectedLabelColor = c.onSecondaryContainer,
+                                ),
+                                modifier = Modifier.height(34.dp).tvFocus(RoundedCornerShape(50)),
+                            )
+                        }
                     } else {
-                        FilterChip(
-                            selected = s == segment, onClick = { segment = s },
-                            label = { Text("${part.first() + 1}–${part.last() + 1}") },
-                            modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
-                        )
+                        ExactFocusSize {
+                            FilterChip(
+                                selected = s == segment, onClick = { segment = s },
+                                label = { Text("${part.first() + 1}–${part.last() + 1}") },
+                                modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                            )
+                        }
                     }
                 }
             }
@@ -787,7 +795,7 @@ internal fun EpisodeGrid(line: PlayLine, reverse: Boolean, grid: Boolean, record
             }
         }
         if (tv) {
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            com.github.mytv.box.ui.home.KeyHintRow(Modifier.padding(top = 10.dp)) {
                 com.github.mytv.box.ui.home.KeyHint("OK", "播放这一集")
                 com.github.mytv.box.ui.home.KeyHint("▲", "线路与分段")
                 com.github.mytv.box.ui.home.KeyHint("长按 OK", "从头播放")
@@ -821,15 +829,19 @@ private fun Description(d: VodDetail, ui: DetailUiState) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (site.isNotEmpty()) {
+                    ExactFocusSize {
+                        FilterChip(
+                            selected = !fromDouban, onClick = { showDouban = false },
+                            label = { Text("站点简介") }, modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                        )
+                    }
+                }
+                ExactFocusSize {
                     FilterChip(
-                        selected = !fromDouban, onClick = { showDouban = false },
-                        label = { Text("站点简介") }, modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
+                        selected = fromDouban, onClick = { showDouban = true },
+                        label = { Text("豆瓣简介") }, modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
                     )
                 }
-                FilterChip(
-                    selected = fromDouban, onClick = { showDouban = true },
-                    label = { Text("豆瓣简介") }, modifier = Modifier.tvFocus(RoundedCornerShape(8.dp)),
-                )
                 Text(
                     if (fromDouban) "来源 豆瓣条目" else "来源 vod_content",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

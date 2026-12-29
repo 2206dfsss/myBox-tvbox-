@@ -310,27 +310,31 @@ private fun ChangeSourceContent(
                 modifier = if (v7) Modifier.padding(top = 14.dp) else Modifier,
             ) {
                 items(CandidateSort.entries.toList()) { s ->
-                    FilterChip(
-                        selected = sort == s, onClick = { sort = s; focused = null }, label = { Text(s.label) },
-                        leadingIcon = if (s == CandidateSort.Fastest) ({ Icon(Icons.Rounded.Bolt, null, Modifier.size(iconSize)) }) else null,
-                        shape = chipShape,
-                        colors = chipColors,
-                        border = if (v7) null else FilterChipDefaults.filterChipBorder(enabled = true, selected = sort == s),
-                        modifier = chipModifier
-                            .tvFocus(chipShape)
-                            .onFocusChanged { if (it.isFocused) focused = null }
-                            .then(if (s == CandidateSort.Fastest) Modifier.focusRequester(sortFocus) else Modifier),
-                    )
+                    ExactFocusSize {
+                        FilterChip(
+                            selected = sort == s, onClick = { sort = s; focused = null }, label = { Text(s.label) },
+                            leadingIcon = if (s == CandidateSort.Fastest) ({ Icon(Icons.Rounded.Bolt, null, Modifier.size(iconSize)) }) else null,
+                            shape = chipShape,
+                            colors = chipColors,
+                            border = if (v7) null else FilterChipDefaults.filterChipBorder(enabled = true, selected = sort == s),
+                            modifier = chipModifier
+                                .tvFocus(chipShape)
+                                .onFocusChanged { if (it.isFocused) focused = null }
+                                .then(if (s == CandidateSort.Fastest) Modifier.focusRequester(sortFocus) else Modifier),
+                        )
+                    }
                 }
                 item {
-                    FilterChip(
-                        selected = sameYear, onClick = { sameYear = !sameYear; focused = null }, label = { Text("只看同年") },
-                        leadingIcon = { Icon(Icons.Rounded.FilterAlt, null, Modifier.size(iconSize)) },
-                        shape = chipShape,
-                        colors = chipColors,
-                        border = if (v7) null else FilterChipDefaults.filterChipBorder(enabled = true, selected = sameYear),
-                        modifier = chipModifier.tvFocus(chipShape).onFocusChanged { if (it.isFocused) focused = null },
-                    )
+                    ExactFocusSize {
+                        FilterChip(
+                            selected = sameYear, onClick = { sameYear = !sameYear; focused = null }, label = { Text("只看同年") },
+                            leadingIcon = { Icon(Icons.Rounded.FilterAlt, null, Modifier.size(iconSize)) },
+                            shape = chipShape,
+                            colors = chipColors,
+                            border = if (v7) null else FilterChipDefaults.filterChipBorder(enabled = true, selected = sameYear),
+                            modifier = chipModifier.tvFocus(chipShape).onFocusChanged { if (it.isFocused) focused = null },
+                        )
+                    }
                 }
             }
         }
@@ -372,7 +376,7 @@ private fun ChangeSourceContent(
                 if (v7) {
                     SimilarRow(cand) { onDetail(cand) }
                 } else {
-                    Surface(onClick = { onDetail(cand) }, color = Color.Transparent, modifier = Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp), 1.02f)) {
+                    Surface(onClick = { onDetail(cand) }, color = Color.Transparent, modifier = Modifier.fillMaxWidth().rowFocus()) {
                         Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(cand.item.vodName, style = MaterialTheme.typography.titleSmall)
