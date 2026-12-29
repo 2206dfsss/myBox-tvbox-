@@ -114,6 +114,7 @@ import com.github.mytv.box.ui.theme.SectionTitleStyle
 import com.github.mytv.box.ui.theme.Space
 import com.github.mytv.box.ui.vod.CornerBadge
 import com.github.mytv.box.ui.vod.ExactFocusSize
+import com.github.mytv.box.ui.vod.cardText
 import com.github.mytv.box.ui.vod.openable
 import com.github.mytv.box.ui.vod.tvFocus
 import com.github.mytv.box.vod.catalog.CatalogGenreCard
@@ -644,13 +645,13 @@ private fun AiringCard(item: CatalogItem, tv: Boolean, onClick: () -> Unit) {
         }
         Text(
             item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp),
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.cardText(top = 5.dp),
         )
         Text(
             item.episodeLabel ?: item.metaLine,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.cardText(last = true),
         )
     }
 }
@@ -818,15 +819,16 @@ internal fun CatalogPosterCard(item: CatalogItem, width: Dp, onClick: () -> Unit
             }
         }
         Text(
-            item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
+            // 电视首页的列表只有半屏高，两行片名的卡片放不下
+            item.title, style = MaterialTheme.typography.bodyMedium, maxLines = if (LocalIsTv.current) 1 else 2,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.cardText(top = 6.dp, side = 2.dp),
         )
         Text(
             item.posterMeta,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+            modifier = Modifier.cardText(side = 2.dp, last = true),
         )
     }
 }
@@ -853,12 +855,12 @@ internal fun CatalogLandscapeCard(item: CatalogItem, width: Dp, onClick: () -> U
         }
         Text(
             item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp, start = 2.dp),
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.cardText(top = 5.dp, side = 2.dp),
         )
         Text(
             item.metaLine, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-            modifier = Modifier.padding(start = 2.dp),
+            modifier = Modifier.cardText(side = 2.dp, last = true),
         )
     }
 }

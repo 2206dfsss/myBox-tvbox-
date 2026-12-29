@@ -82,6 +82,7 @@ import com.github.mytv.box.ui.theme.Space
 import com.github.mytv.box.ui.theme.glass
 import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.WidthClass
+import com.github.mytv.box.ui.vod.cardText
 import com.github.mytv.box.ui.vod.rowFocus
 import com.github.mytv.box.ui.vod.tvFocus
 import com.github.mytv.box.ui.vod.widthClass
@@ -507,10 +508,11 @@ fun FollowUpdateCard(collect: VodCollect, newEpisodes: Int, wide: Boolean = fals
                 }
             }
         }
-        Text(collect.name, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        Text(collect.name, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.cardText(top = 6.dp))
         Text(
             collect.remarks?.takeIf(String::isNotBlank) ?: "共 ${collect.episodeCount} 集",
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp), color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.cardText(last = true),
         )
     }
 }

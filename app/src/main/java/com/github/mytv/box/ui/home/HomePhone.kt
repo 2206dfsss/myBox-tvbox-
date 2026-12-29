@@ -262,7 +262,7 @@ internal fun DoubanBoardRow(
     val section = fresh ?: held.section ?: return
     val failed = fresh == null && board != null && !board.loading
     val pad = PaddingValues(horizontal = if (tv) 0.dp else Space.Page)
-    val shelf = rememberShelfState(if (tv) 156.dp else 122.dp, tv)
+    val shelf = rememberShelfState(if (tv) 146.dp else 122.dp, tv)
     SideEffect {
         if (fresh == null) return@SideEffect
         if (held.section != null && held.tag != tag) shelf.requestScrollToItem(0)
@@ -292,7 +292,7 @@ internal fun DoubanBoardRow(
         }
         ShelfRow(state = shelf, bleed = Space.Page, horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 14.dp), contentPadding = pad) {
             items(section.items, key = { it.id }, contentType = { ListTypes.PosterCard }) { item ->
-                CatalogPosterCard(item, width = if (tv) 138.dp else 108.dp) { onItem(item) }
+                CatalogPosterCard(item, width = if (tv) 128.dp else 108.dp) { onItem(item) }
             }
         }
     }

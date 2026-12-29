@@ -2,6 +2,7 @@ package com.github.mytv.box.ui.vod
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -84,6 +85,17 @@ private val PanelRowShape = RoundedCornerShape(Space.Panel - PanelRowInset)
 internal fun ExactFocusSize(content: @Composable () -> Unit) {
     val min = if (LocalIsTv.current) Dp.Unspecified else LocalMinimumInteractiveComponentSize.current
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides min, content = content)
+}
+
+/**
+ * 焦点框连片名一起包住的卡片（目录海报、追更）里的文字：电视上离框 8 dp，3 dp 的描边才不会压到字；手机上左右只留 [side]。
+ * [last] 是最下面那行，底下也要留。
+ */
+@Composable
+internal fun Modifier.cardText(top: Dp = 0.dp, side: Dp = 0.dp, last: Boolean = false): Modifier {
+    val tv = LocalIsTv.current
+    val edge = if (tv) 8.dp else side
+    return padding(start = edge, end = edge, top = top, bottom = if (tv && last) 8.dp else 0.dp)
 }
 
 /** 拿到焦点时叠放的层级。Material 的分段按钮给选中项 5，要比它高，描边才不会被旁边的选中项盖住。 */

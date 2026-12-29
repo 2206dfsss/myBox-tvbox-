@@ -33,6 +33,8 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import com.github.mytv.box.ui.vod.MaxGrowth
+import com.github.mytv.box.ui.vod.TvBringIntoViewSpec
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.material3.dynamicColorScheme
@@ -250,8 +252,10 @@ fun MyBoxTheme(settings: AppSettings, coverSeed: Color? = null, content: @Compos
     }
     // 默认值每读一次都要跨进程问系统是不是电视（Android 11 之前没有缓存），而每个横排、每次焦点滚动都要读：只读一次，给所有人用
     val bringIntoView = remember { arrayOfNulls<BringIntoViewSpec>(1) }
+    val tvBringIntoView = remember(density) { TvBringIntoViewSpec(with(density) { MaxGrowth.toPx() }) }
     CompositionLocalProvider(
-        LocalBringIntoViewSpec provides (bringIntoView[0] ?: LocalBringIntoViewSpec.current.also { bringIntoView[0] = it }),
+        LocalBringIntoViewSpec provides
+            if (tv) tvBringIntoView else bringIntoView[0] ?: LocalBringIntoViewSpec.current.also { bringIntoView[0] = it },
         LocalWindowSurface provides rememberUpdatedState(scheme.surface),
         LocalIsTv provides tv,
         LocalBlurEnabled provides settings.blurEnabled(tv),
