@@ -483,10 +483,14 @@ private fun TvFilterBar(
 ) {
     val focus = remember { FocusRequester() }
     val shape = RoundedCornerShape(14.dp)
+    // 只有「展开 → 收起」才把焦点还给摘要行（设计稿 S06 电视）。换频道、内容加载完、滚回顶部都会让这一行重新出现，
+    // 那时它本来就是收起的，抢焦点的话，在频道行里一路按右会被拽到这里来
+    val opened = remember { booleanArrayOf(false) }
     LaunchedEffect(expanded) {
-        if (!expanded) {
+        val collapsed = opened[0] && !expanded
+        opened[0] = expanded
+        if (collapsed) {
             delay(60)
-            // 面板收起后焦点回到摘要行（设计稿 S06 电视）
             try { focus.requestFocus() } catch (_: IllegalStateException) {}
         }
     }
