@@ -331,7 +331,7 @@ private val ChipStep = 80.dp
 private fun BoardTagChip(text: String, selected: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Box(
-        Modifier.tvFocus(BoardTagShape, 1.05f).minimumInteractiveComponentSize()
+        Modifier.minimumInteractiveComponentSize().tvFocus(BoardTagShape, 1.05f)
             .then(if (selected) Modifier.background(c.secondaryContainer, BoardTagShape) else Modifier.border(1.dp, c.outlineVariant, BoardTagShape))
             .clip(BoardTagShape).selectable(selected, role = Role.Checkbox, onClick = onClick)
             .height(32.dp).padding(horizontal = 16.dp),

@@ -73,6 +73,7 @@ import com.github.mytv.box.harness.NextAction
 import com.github.mytv.box.ui.components.GlassAlertDialog
 import com.github.mytv.box.ui.components.GlassPanel
 import com.github.mytv.box.ui.theme.LocalIsTv
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.tvFocus
 
 fun agentIcon(id: String): ImageVector = when (id) {
@@ -459,17 +460,19 @@ fun HarnessAgentChips(currentId: String, enabled: Boolean, onSelect: (String) ->
     ) {
         agents.forEach { a ->
             val selected = a.id == currentId
-            Surface(
-                onClick = { if (enabled) onSelect(a.id) },
-                enabled = enabled,
-                shape = RoundedCornerShape(50),
-                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .55f),
-                contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.tvFocus(RoundedCornerShape(50), 1.05f),
-            ) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Icon(agentIcon(a.id), null, Modifier.size(15.dp))
-                    Text(a.name, style = MaterialTheme.typography.labelMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+            ExactFocusSize {
+                Surface(
+                    onClick = { if (enabled) onSelect(a.id) },
+                    enabled = enabled,
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = .55f),
+                    contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.tvFocus(RoundedCornerShape(50), 1.05f),
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(agentIcon(a.id), null, Modifier.size(15.dp))
+                        Text(a.name, style = MaterialTheme.typography.labelMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+                    }
                 }
             }
         }

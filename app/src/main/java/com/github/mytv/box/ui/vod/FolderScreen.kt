@@ -226,20 +226,22 @@ private fun Breadcrumbs(crumbs: List<Crumb>, onJump: (Int) -> Unit) {
                 if (pos > 0) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 val last = pos == shown.lastIndex
                 val shape = RoundedCornerShape(if (tv) 8.dp else 20.dp)
-                Surface(
-                    onClick = { if (index >= 0 && !last) onJump(index) },
-                    enabled = index >= 0 && !last,
-                    shape = shape,
-                    color = if (last) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                    contentColor = if (last) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.tvFocus(shape).then(if (tv) Modifier else Modifier.height(40.dp)).then(if (tv || last) Modifier else Modifier.glass(shape)),
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = if (tv) 8.dp else 14.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                ExactFocusSize {
+                    Surface(
+                        onClick = { if (index >= 0 && !last) onJump(index) },
+                        enabled = index >= 0 && !last,
+                        shape = shape,
+                        color = if (last) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                        contentColor = if (last) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.tvFocus(shape).then(if (tv) Modifier else Modifier.height(40.dp)).then(if (tv || last) Modifier else Modifier.glass(shape)),
                     ) {
-                        if (pos == 0) Icon(Icons.Rounded.Home, null, Modifier.size(16.dp).padding(end = 2.dp))
-                        Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Row(
+                            Modifier.padding(horizontal = if (tv) 8.dp else 14.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (pos == 0) Icon(Icons.Rounded.Home, null, Modifier.size(16.dp).padding(end = 2.dp))
+                            Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
                     }
                 }
             }

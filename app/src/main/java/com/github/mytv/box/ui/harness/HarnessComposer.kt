@@ -314,26 +314,30 @@ fun HarnessComposer(
                         Spacer(Modifier.width(4.dp))
                     }
                     if (chat.running) {
-                        Surface(
-                            onClick = { session.stop() },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(42.dp).tvFocus(CircleShape, 1.06f),
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Stop, "停止生成", Modifier.size(20.dp)) }
+                        ExactFocusSize {
+                            Surface(
+                                onClick = { session.stop() },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(42.dp).tvFocus(CircleShape, 1.06f),
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Stop, "停止生成", Modifier.size(20.dp)) }
+                            }
                         }
                     } else {
                         val canSend = (chat.draft.isNotBlank() || chat.images.isNotEmpty()) && !chat.imageBusy
-                        Surface(
-                            onClick = { session.send() },
-                            enabled = canSend,
-                            shape = CircleShape,
-                            color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f),
-                            modifier = Modifier.size(42.dp).tvFocus(CircleShape, 1.06f),
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowUpward, "发送", Modifier.size(20.dp)) }
+                        ExactFocusSize {
+                            Surface(
+                                onClick = { session.send() },
+                                enabled = canSend,
+                                shape = CircleShape,
+                                color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f),
+                                modifier = Modifier.size(42.dp).tvFocus(CircleShape, 1.06f),
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowUpward, "发送", Modifier.size(20.dp)) }
+                            }
                         }
                     }
                 }

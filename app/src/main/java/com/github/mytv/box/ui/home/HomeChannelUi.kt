@@ -67,6 +67,7 @@ import com.github.mytv.box.ui.discover.DiscoverEditorContent
 import com.github.mytv.box.ui.discover.DiscoverUiState
 import com.github.mytv.box.ui.discover.DiscoverViewModel
 import com.github.mytv.box.ui.theme.LocalIsTv
+import com.github.mytv.box.ui.vod.ExactFocusSize
 import com.github.mytv.box.ui.vod.tvFocus
 import com.github.mytv.box.vod.catalog.CatalogGenreCard
 import com.github.mytv.box.vod.catalog.CatalogItem
@@ -197,18 +198,20 @@ internal fun ChannelManagerSheet(
 private fun SheetTab(text: String, selected: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(50)
-    Surface(
-        onClick = onClick, shape = shape,
-        color = if (selected) c.secondaryContainer else Color.Transparent,
-        contentColor = if (selected) c.onSecondaryContainer else c.onSurfaceVariant,
-        border = if (selected) null else BorderStroke(1.dp, c.outlineVariant),
-        modifier = Modifier.tvFocus(shape),
-    ) {
-        Text(
-            text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
-        )
+    ExactFocusSize {
+        Surface(
+            onClick = onClick, shape = shape,
+            color = if (selected) c.secondaryContainer else Color.Transparent,
+            contentColor = if (selected) c.onSecondaryContainer else c.onSurfaceVariant,
+            border = if (selected) null else BorderStroke(1.dp, c.outlineVariant),
+            modifier = Modifier.tvFocus(shape),
+        ) {
+            Text(
+                text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+            )
+        }
     }
 }
 
