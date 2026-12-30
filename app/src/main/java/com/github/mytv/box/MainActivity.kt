@@ -17,6 +17,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -32,8 +34,6 @@ import com.github.mytv.box.ui.theme.LayoutOrientation
 import com.github.mytv.box.ui.theme.UserInput
 import com.github.mytv.box.ui.theme.orientationFor
 import com.github.mytv.box.ui.theme.MyBoxTheme
-import com.github.mytv.box.ui.theme.appColorScheme
-import com.github.mytv.box.ui.theme.useDarkTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -43,14 +43,17 @@ class MainActivity : ComponentActivity() {
     /** 外观设置读到了没有。读失败、超时也算读到（fail-open），不能把人卡在启动屏上。 */
     @Volatile private var settingsReady = false
 
-    /** 启动时读到的外观设置：Compose 首帧就用它，和接管后的窗口底色一致，不会先按默认值画一帧再跳色。 */
+    /** 启动时读到的外观设置：Compose 首帧就用它，不会先按默认设置画一帧再重组。 */
     private val startSettings = mutableStateOf<AppSettings?>(null)
 
     /** 窗口底色的图层；颜色为 0 表示还没设过。 */
     private val windowSurface = ColorDrawable()
 
+    /** 固定品牌深色是否仍需保留到应用接管后的第一帧。 */
+    private var startupWindowFramePending = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        // 启动屏背景是颜色资源里的默认外观 surface；设置读到后换成用户实际外观的 surface 再放行
+        // 启动屏与应用接管首帧都使用固定品牌深色；首帧画出后再换成用户实际外观的 surface
         val splash = installSplashScreen()
         // 系统栏透明，界面画到边缘；深浅色图标由 Compose 主题决定
         enableEdgeToEdge(
@@ -78,7 +81,9 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 Log.w("MainActivity", "读取外观设置失败，按默认外观启动", e)
             } finally {
-                runCatching { setWindowSurface(settings) }
+                runCatching {
+                    showWindowSurface(Color(resources.getColor(R.color.splash_surface, theme)))
+                }
                 startSettings.value = settings
                 settingsReady = true
             }
@@ -98,7 +103,17 @@ class MainActivity : ComponentActivity() {
             MyBoxTheme(settings, coverSeed?.let { Color(it) }) {
                 // 窗口底色就是整个界面的底（页面自己不再铺一层 surface），换主题色时在同一帧里跟着换
                 val surface = MaterialTheme.colorScheme.surface
-                SideEffect(surface) { showWindowSurface(surface) }
+                val currentSurface by rememberUpdatedState(surface)
+                SideEffect(surface) {
+                    if (!startupWindowFramePending) showWindowSurface(surface)
+                }
+                LaunchedEffect(Unit) {
+                    // 帧回调发生在绘制前；等两次，确保固定品牌深色已经完整画出第一帧
+                    withFrameNanos {}
+                    withFrameNanos {}
+                    startupWindowFramePending = false
+                    showWindowSurface(currentSurface)
+                }
                 MyBoxApp(container, startInLive = coldStart && start.startInLive)
             }
         }
@@ -134,12 +149,6 @@ class MainActivity : ComponentActivity() {
         appContainer.inbox.offer(ShareInbox.parse(this, intent))
     }
 
-    /** 按用户实际外观算 surface（与 [MyBoxTheme] 同一套逻辑），盖掉主题里的默认值。 */
-    private fun setWindowSurface(settings: AppSettings) {
-        val scheme = appColorScheme(this, settings, useDarkTheme(settings))
-        showWindowSurface(scheme.surface)
-    }
-
     /** 换窗口底色。只在第一次设背景，之后改同一个图层的颜色：重设背景会让系统重新布局整个窗口，主线程要等将近 10 ms。 */
     private fun showWindowSurface(color: Color) {
         val first = windowSurface.color == 0
@@ -148,8 +157,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 把应用自己的深浅色告诉系统（Android 12+ 按应用保存）：下次冷启动系统画启动屏时就按它取 values / values-night
-     * 的颜色，「应用设成深色、系统是浅色」这类自定义外观也不会先亮一下再变暗。跟随系统 = MODE_NIGHT_AUTO。
+     * 把应用自己的深浅色告诉系统（Android 12+ 按应用保存），供系统界面使用；
+     * 启动背景始终取固定的 splash_surface。跟随系统 = MODE_NIGHT_AUTO。
      */
     private fun syncAppNightMode(mode: ThemeMode) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
