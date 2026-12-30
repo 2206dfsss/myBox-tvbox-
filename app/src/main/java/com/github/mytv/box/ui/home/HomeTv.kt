@@ -85,6 +85,7 @@ import com.github.mytv.box.ui.discover.LandscapeRow
 import com.github.mytv.box.ui.discover.PosterRow
 import com.github.mytv.box.ui.discover.RowSourceTag
 import com.github.mytv.box.ui.navigation.DetailRoute
+import com.github.mytv.box.ui.navigation.SearchQueryRoute
 import com.github.mytv.box.ui.vod.CardStyle
 import com.github.mytv.box.ui.vod.CategoryPane
 import com.github.mytv.box.ui.vod.EmptyState
@@ -521,6 +522,7 @@ private fun TvClassPane(
         onLoadMore = { vm.loadMore(cls.typeId) },
         onRetry = { vm.loadCategory(cls.typeId, reset = true) },
         onItem = { openItem(vm, open, site, it, cls) },
+        onItemLongClick = { open(SearchQueryRoute(it.vodName)) },
         contentPadding = PaddingValues(top = 12.dp, bottom = 27.dp),
         forceList = if (cls.folder) true else null,
         gridState = gridStates.getOrPut("${site.key}|${cls.typeId}") { LazyGridState() },

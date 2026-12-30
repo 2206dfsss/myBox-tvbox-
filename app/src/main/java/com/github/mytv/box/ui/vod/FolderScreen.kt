@@ -45,6 +45,7 @@ import com.github.mytv.box.AppContainer
 import com.github.mytv.box.ui.components.ShelfRow
 import com.github.mytv.box.ui.home.CategoryState
 import com.github.mytv.box.ui.navigation.DetailRoute
+import com.github.mytv.box.ui.navigation.SearchQueryRoute
 import com.github.mytv.box.vod.SiteKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -160,6 +161,7 @@ fun FolderScreen(container: AppContainer, route: FolderRoute, open: (NavKey) -> 
                     else -> open(DetailRoute(route.siteKey, item.vodId, item.vodName, item.vodPic))
                 }
             },
+            onItemLongClick = { item -> if (!item.isFolder) open(SearchQueryRoute(item.vodName)) },
             contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
             forceList = asList,
             gridState = gridState,

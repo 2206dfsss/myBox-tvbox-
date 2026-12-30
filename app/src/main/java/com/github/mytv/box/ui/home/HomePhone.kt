@@ -792,6 +792,7 @@ private fun RecPage(
                     itemsIndexed(rest, key = { i, it -> "rec#${it.vodId}#$i" }, contentType = { _, _ -> ListTypes.VodCard }) { _, item ->
                         VodCard(
                             item, onClick = { openItem(vm, open, site, item, null) }, style = style,
+                            onLongClick = { open(SearchQueryRoute(item.vodName)) },
                             modifier = Modifier.padding(horizontal = Space.Page, vertical = 4.dp),
                         )
                     }
@@ -1292,6 +1293,7 @@ private fun ClassPage(
         onLoadMore = { vm.loadMore(cls.typeId) },
         onRetry = { vm.loadCategory(cls.typeId, reset = true) },
         onItem = { openItem(vm, open, site, it, cls) },
+        onItemLongClick = { open(SearchQueryRoute(it.vodName)) },
         contentPadding = PaddingValues(top = dockDp, bottom = 16.dp + LocalBottomBarInset.current + SourceFabClearanceDp.dp),
         gridState = gridStates.getOrPut("${site.key}|cls|${cls.typeId}") { LazyGridState() },
         forceList = if (cls.folder) true else null,

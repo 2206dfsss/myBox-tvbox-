@@ -119,6 +119,8 @@ fun CategoryPane(
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     onItem: (VodItem) -> Unit,
+    /** 列表模式下长按条目（封面）：全局搜索这部片，找更新更快的站点。 */
+    onItemLongClick: ((VodItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     forceList: Boolean? = null,
@@ -259,7 +261,10 @@ fun CategoryPane(
                             itemsIndexed(state.items.firstItems(shown), key = { i, it -> "${it.vodId}#$i" }, contentType = { _, _ -> if (list) "vodList" else ListTypes.VodCard }) { i, item ->
                                 val cardStyle = if (list) ListCardStyle else style
                                 if (reveal.shows(i) || isOpenedPoster(item.vodId)) {
-                                    VodCard(item, onClick = { onItem(item) }, style = cardStyle)
+                                    VodCard(
+                                        item, onClick = { onItem(item) }, style = cardStyle,
+                                        onLongClick = if (list && !item.isFolder) onItemLongClick?.let { cb -> { cb(item) } } else null,
+                                    )
                                 } else {
                                     VodCardPlaceholder(cardStyle)
                                 }
