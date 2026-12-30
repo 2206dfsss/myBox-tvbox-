@@ -36,6 +36,7 @@ import androidx.navigation3.runtime.NavKey
 import com.github.mytv.box.AppContainer
 import com.github.mytv.box.data.AppSettings
 import com.github.mytv.box.diag.AppLog
+import com.github.mytv.box.diag.LogPageRoute
 import com.github.mytv.box.ui.components.AmbientScaffold
 import com.github.mytv.box.ui.components.GlassAction
 import com.github.mytv.box.ui.components.GlassActionRow
@@ -53,7 +54,7 @@ import java.util.Locale
 @Serializable data object AppLogRoute : NavKey
 
 /**
- * 当前的运行日志（内存里最近 [AppLog.MAX_ENTRIES] 条，写入时已脱敏）：最新的在最下面，可以复制、清空。
+ * 当前的运行日志（内存里应用和脚本各最近 [AppLog.MAX_ENTRIES] 条，写入时已脱敏）：最新的在最下面，可以复制、清空。
  * 运行日志关着时给一个打开的按钮。v0.7（设计稿 S23）：品牌色网格氛围底、大标题，四个动作是一排玻璃按钮，日志压在厚玻璃上。
  */
 @Composable
@@ -62,6 +63,9 @@ fun AppLogScreen(container: AppContainer, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     val tv = LocalIsTv.current
     val settings by container.settings.settings.collectAsStateWithLifecycle(AppSettings())
+    val remote by container.remote.config.collectAsStateWithLifecycle()
+    val lanHost by container.remote.lanHost.collectAsStateWithLifecycle()
+    val port by container.remote.port.collectAsStateWithLifecycle()
     var refresh by remember { mutableIntStateOf(0) }
     var entries by remember { mutableStateOf(AppLog.snapshot()) }
     LaunchedEffect(refresh, settings.internalLog) { entries = AppLog.snapshot() }
@@ -77,7 +81,7 @@ fun AppLogScreen(container: AppContainer, back: () -> Unit) {
         if (!settings.internalLog) {
             MessageBox(
                 Icons.Rounded.SubtitlesOff, "运行日志已关闭",
-                "关着时不记录，已有的也清掉了。打开后只在内存里留最近 ${AppLog.MAX_ENTRIES} 条，不写网址参数和账号。",
+                "关着时不记录，已有的也清掉了。打开后只在内存里留应用和脚本各最近 ${AppLog.MAX_ENTRIES} 条，不写网址参数和账号。",
                 Modifier.padding(padding),
                 primary = "打开运行日志" to enableLog,
             )
@@ -89,7 +93,8 @@ fun AppLogScreen(container: AppContainer, back: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                "共 ${lines.size} 条，最多留 ${AppLog.MAX_ENTRIES} 条。凭据已换成 <redacted>，网址参数换成 …；崩溃时会一起写进报告。",
+                "共 ${lines.size} 条，应用和脚本各留最近 ${AppLog.MAX_ENTRIES} 条。凭据已换成 <redacted>，网址参数换成 …；崩溃时会一起写进报告。\n" +
+                    if (settings.logWeb) "实时查看：${LogPageRoute.hint(true, remote.lanAccess, lanHost, port)}。" else "想边播边看，可以在上一页或设置里打开「浏览器实时日志」。",
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 19.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = if (tv) 0.dp else 8.dp),

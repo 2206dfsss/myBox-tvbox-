@@ -3228,6 +3228,23 @@ pyramid 源用与 drpy2 同源的规则串，但**有自己的解析器常量**�
 > `getCache` 于是把那段 HTML 当字符串返回（`len(value)>0` 分支）。
 > **第三方实现必须自带 `/cache`，并让「非 JSON 值」返回空而非 HTML。**
 
+**本项目（myBox）：脚本日志**。脚本不用调专门的接口，原来怎么写就怎么写：
+
+| 脚本 | 写法 | 级别 |
+| --- | --- | --- |
+| Python | `print(...)`、`self.log(...)`（dict / list 转成 JSON） | I |
+| Python | `traceback.print_exc()`、`logging`、`print(..., file=sys.stderr)` | W |
+| JS | `console.log` / `info` / `warn` / `error` | D / I / W / E |
+| jar | `SpiderDebug.log(msg)` / `log(tag, msg, args)` / `log(Throwable)` | D / D / E |
+| 全部 | 宿主调用脚本时抛出的异常、超时（带调用栈，Python 有文件名和行号） | E |
+
+- 都记在运行日志里，标签是 `脚本[站点 key]`；脚本自己开的线程里输出的查不到站点，标签只有 `脚本`。
+  应用和脚本各留最近 500 条，互不挤占。
+- 「设置 › 关于与更新 › 浏览器实时日志」（默认关）打开后，同一局域网的浏览器访问 `http://<设备 IP>:<端口>/logs`
+  边播边看，可以按来源、级别、关键字筛选。网页上脚本输出是原文（单条最多 4000 字），应用自己的条目和复制、分享、
+  崩溃报告、诊断包一样是脱敏过的。
+- Python 的这一份由组件里的 `app.py` 转给宿主（`PyHost.log`），要 `python.revision` ≥ 3 的组件；旧组件只进 logcat。
+
 #### 7.13.7 ⚠️ HTTPS → Java HTTP 兜底（实战价值最高的一段）
 
 `trigger.py`  monkey-patch 了 `requests.sessions.Session.request`：

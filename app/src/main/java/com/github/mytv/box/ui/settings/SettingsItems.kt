@@ -49,7 +49,9 @@ import com.github.mytv.box.data.UpdateChannel
 import com.github.mytv.box.data.VideoTagSize
 import com.github.mytv.box.data.VideoTagStyle
 import com.github.mytv.box.diag.AppLog
+import com.github.mytv.box.diag.LogPageRoute
 import com.github.mytv.box.tvbox.Doh
+import com.github.mytv.box.tvbox.LocalEndpoint
 import com.github.mytv.box.tvbox.net.TvBoxNetwork
 import com.github.mytv.box.ui.feedback.AppLogRoute
 import com.github.mytv.box.ui.library.LibrarySettingsRoute
@@ -936,6 +938,13 @@ class SettingsItems(private val ui: SettingsUiState, private val env: SettingsEn
                 "about.logView", "查看运行日志", if (app.internalLog) "复制或分享最近的日志" else "运行日志已关闭，打开后才会记录",
                 icon = Icons.AutoMirrored.Rounded.Article, keywords = "日志 log 查看 复制",
             ) { env.open(AppLogRoute) },
+        )
+        add(
+            ToggleItem(
+                "about.logWeb", "浏览器实时日志",
+                LogPageRoute.hint(app.logWeb, ui.remote.lanAccess, LocalEndpoint.lanHost, LocalEndpoint.port),
+                app.logWeb, enabled = app.internalLog, keywords = "日志 log 网页 电脑 脚本 调试 print",
+            ) { v -> vm.launch { settings.setLogWeb(v) } },
         )
         add(ToggleItem("about.debug", "播放器调试信息", "在画面上显示内核、码率、丢帧和缓冲", app.debugOpen, keywords = "debug_open 调试 码率 丢帧") { v -> vm.launch { settings.setDebugOpen(v) } })
         add(SettingSection("about.open", "开源"))

@@ -98,13 +98,18 @@ class SpiderRegistry internal constructor(private val context: Context, private 
     /** `/proxy` 分发；返回 `[status, mime, body, headers?, base64Flag?]` 或 null（无人处理）。 */
     fun proxy(params: Map<String, String>): Array<Any?>? {
         val siteKey = params["siteKey"]
-        if (!siteKey.isNullOrEmpty()) instances[siteKey]?.spider?.proxy(params)?.let { return it } // 旧 jar 的实例 proxy 返回 null，继续走静态 Proxy
+        // 旧 jar 的实例 proxy 返回 null，继续走静态 Proxy
+        if (!siteKey.isNullOrEmpty()) instances[siteKey]?.spider?.let { proxy(it, params) }?.let { return it }
         return when (params["do"]) {
-            "js" -> recentJs?.proxy(params)
-            "py" -> recentPy?.proxy(params)
+            "js" -> recentJs?.let { proxy(it, params) }
+            "py" -> recentPy?.let { proxy(it, params) }
             else -> jars.proxy(params)
         }
     }
+
+    /** 代理请求里脚本输出的日志也记在它的站点名下。 */
+    private fun proxy(spider: Spider, params: Map<String, String>): Array<Any?>? =
+        SpiderLog.within(instances.entries.firstOrNull { it.value.spider === spider }?.key) { spider.proxy(params) }
 
     /** `parses[].type = 2`：jar 里的 `Json<key>` 解析扩展（阻塞）。 */
     fun jsonExt(key: String, jxs: LinkedHashMap<String, String>, url: String): String? = jars.jsonExt(key, jxs, url)

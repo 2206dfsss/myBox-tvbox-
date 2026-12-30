@@ -44,6 +44,20 @@ class SpiderVodSourceErrorTest {
         assertTrue(caught?.cause is NoClassDefFoundError)
     }
 
+    @Test
+    fun `调用脚本出错时记进脚本日志，带站点和调用栈`() = runBlocking {
+        val got = mutableListOf<Triple<Char, String?, String>>()
+        SpiderLog.sink = { level, site, message -> got += Triple(level, site, message) }
+        try {
+            runCatching { source(SpiderError(NoClassDefFoundError("缺类"))).search("法医", false) }
+        } finally {
+            SpiderLog.sink = null
+        }
+        val (level, site, message) = got.single()
+        assertTrue(level == 'E' && site == site().key)
+        assertTrue(message, message.startsWith("搜索失败：") && message.contains("缺类") && message.contains("\tat "))
+    }
+
     private fun source(spider: Spider): SpiderVodSource {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val source = SpiderVodSource(

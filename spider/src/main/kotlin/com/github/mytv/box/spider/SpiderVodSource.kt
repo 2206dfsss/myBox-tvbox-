@@ -125,15 +125,18 @@ class SpiderVodSource internal constructor(
             spider ?: try {
                 prepareRuntime()
                 detached(LOAD_TIMEOUT_MS, interrupt = false, onAbandoned = { s -> registry.release(site, env, kind, s) }) {
-                    registry.create(site, env, kind)
+                    SpiderLog.within(site.key) { registry.create(site, env, kind) }
                 }
             } catch (e: TimeoutCancellationException) {
+                SpiderLog.write('E', "爬虫加载超时", site.key)
                 throw TvBoxException("「${site.name}」爬虫加载超时", e)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TvBoxException) {
+                SpiderLog.failure("爬虫加载失败", e.cause ?: e, site.key)
                 throw TvBoxException("「${site.name}」${e.message}", e.cause ?: e)
             } catch (t: Throwable) {
+                SpiderLog.failure("爬虫加载失败", t, site.key)
                 throw TvBoxException("「${site.name}」爬虫加载失败：${t.message ?: t.javaClass.simpleName}", t)
             }.also { spider = it }
         }
@@ -157,14 +160,17 @@ class SpiderVodSource internal constructor(
 
     /** 在已经拿到的实例上执行一次阻塞调用（首页的两次请求可以并发复用）。 */
     private suspend fun <T> onSpider(s: Spider, what: String, block: (Spider) -> T): T = try {
-        detached(callTimeoutMs, interrupt = true) { block(s) }
+        detached(callTimeoutMs, interrupt = true) { SpiderLog.within(site.key) { block(s) } }
     } catch (e: TimeoutCancellationException) {
+        SpiderLog.write('E', "${what}超时", site.key)
         throw TvBoxException("「${site.name}」${what}超时", e)
     } catch (e: CancellationException) {
         throw e
     } catch (e: TvBoxException) {
+        SpiderLog.write('E', "${what}失败：${e.message}", site.key)
         throw e
     } catch (t: Throwable) {
+        SpiderLog.failure("${what}失败", t, site.key)
         // 坏 jar 常见 NoClassDefFoundError / NoSuchMethodError / UnsatisfiedLinkError；单个站点失败不能拖垮整个 App
         throw TvBoxException("「${site.name}」${what}失败：${t.message ?: t.javaClass.simpleName}", t)
     }

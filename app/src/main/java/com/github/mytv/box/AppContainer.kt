@@ -33,6 +33,7 @@ import com.github.mytv.box.data.VodProviders
 import com.github.mytv.box.data.VodRepository
 import com.github.mytv.box.data.db.AppDatabase
 import com.github.mytv.box.diag.AppLog
+import com.github.mytv.box.diag.LogPageRoute
 import com.github.mytv.box.harness.HarnessManager
 import com.github.mytv.box.library.MediaLibrary
 import com.github.mytv.box.media.smb.SmbStreamRoute
@@ -298,6 +299,9 @@ class AppContainer(context: Context) {
         settings.settings.map { it.internalLog }.distinctUntilChanged()
             .onEach { AppLog.enabled = it }
             .launchIn(appScope)
+        settings.settings.map { it.logWeb }.distinctUntilChanged()
+            .onEach { AppLog.live = it }
+            .launchIn(appScope)
         // 设置 › 直播 › 节目单地址：覆盖直播源自带的 epg
         playerSettings.settings.map { it.live.epgUrl }.distinctUntilChanged()
             .onEach { live.epgOverride = it }
@@ -323,6 +327,7 @@ class AppContainer(context: Context) {
 
     init {
         remote.start()
+        server.register(LogPageRoute(remote.gate))
     }
 
     /** myHarness：用户自带的模型服务、工具网关与共享会话；首次进入或悬浮层出现时创建。 */

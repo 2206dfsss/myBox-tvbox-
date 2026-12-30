@@ -2,7 +2,9 @@ package com.github.catvod.crawler;
 
 import android.util.Log;
 
-/** 爬虫日志（M3 与 FongMi 的签名并集）。日志过长时截断，避免 logcat 丢行。 */
+import com.github.mytv.box.spider.SpiderLog;
+
+/** 爬虫日志（M3 与 FongMi 的签名并集）：进 logcat，也进 myBox 的运行日志（{@link SpiderLog}）。日志过长时截断，避免 logcat 丢行。 */
 public class SpiderDebug {
 
     private static final String TAG = "SpiderDebug";
@@ -10,6 +12,7 @@ public class SpiderDebug {
 
     public static void log(Throwable th) {
         if (th == null) return;
+        SpiderLog.failure("异常", th);
         try {
             Log.w(TAG, String.valueOf(th.getMessage()), th);
         } catch (Throwable ignored) {
@@ -18,6 +21,7 @@ public class SpiderDebug {
 
     public static void log(String msg) {
         if (msg == null || msg.isEmpty()) return;
+        SpiderLog.write('D', msg);
         try {
             Log.d(TAG, trim(msg));
         } catch (Throwable ignored) {
@@ -27,7 +31,9 @@ public class SpiderDebug {
     public static void log(String tag, String msg, Object... args) {
         if (msg == null || msg.isEmpty()) return;
         try {
-            Log.d(tag == null ? TAG : tag, trim(args != null && args.length > 0 ? String.format(msg, args) : msg));
+            String text = args != null && args.length > 0 ? String.format(msg, args) : msg;
+            SpiderLog.write('D', tag == null ? text : tag + ": " + text);
+            Log.d(tag == null ? TAG : tag, trim(text));
         } catch (Throwable ignored) {
         }
     }

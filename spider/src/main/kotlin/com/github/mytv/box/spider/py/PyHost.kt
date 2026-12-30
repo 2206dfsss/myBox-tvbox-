@@ -7,6 +7,7 @@ import com.github.catvod.net.OkHttp
 import com.github.catvod.utils.Js
 import com.github.catvod.utils.Local
 import com.github.mytv.box.spider.AndroidLocalContentReader
+import com.github.mytv.box.spider.SpiderLog
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -20,7 +21,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * - [request]：§7.13.7 的 HTTPS → Java HTTP 兜底，改用宿主 OkHttp（TLS 指纹与浏览器一致）。
  *   移植自 TVBoxOS-M3 `com.undcover.freedom.pyramid.PythonHttp`（AGPL-3.0）；
  * - [cacheGet] / [cacheSet] / [cacheDel]：pyramid 基类的 `getCache/setCache/delCache`，
- *   直接落在 SharedPreferences，不依赖本地服务的 `/cache` 路由（§7.13.6）。
+ *   直接落在 SharedPreferences，不依赖本地服务的 `/cache` 路由（§7.13.6）；
+ * - [log]：脚本输出进运行日志。
  */
 object PyHost {
 
@@ -59,6 +61,10 @@ object PyHost {
         }
         return result.toString()
     }
+
+    /** 脚本的 `print` / `self.log` / 报错输出（`app.py` 按行转过来）：进 myBox 的运行日志。[level] 是 `I`、`W` 这样的级别字母。 */
+    @JvmStatic
+    fun log(level: String, message: String) = SpiderLog.write(level.firstOrNull() ?: 'I', message)
 
     @JvmStatic
     fun cacheGet(key: String): String = prefs()?.getString(key, "") ?: ""

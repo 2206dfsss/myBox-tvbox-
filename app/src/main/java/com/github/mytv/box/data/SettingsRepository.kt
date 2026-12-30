@@ -95,6 +95,8 @@ data class AppSettings(
     val historyLimit: Int = 100,
     /** 运行日志（`internal_log_enabled`）。 */
     val internalLog: Boolean = true,
+    /** 「浏览器实时日志」：局域网里的浏览器能打开 `/logs`。 */
+    val logWeb: Boolean = false,
     /** 播放器调试信息（`debug_open`）：画面上显示内核、码率、丢帧和缓冲。 */
     val debugOpen: Boolean = false,
     val network: NetworkSettings = NetworkSettings(),
@@ -135,6 +137,7 @@ class SettingsRepository(private val context: Context) {
         val autoCheckUpdate = booleanPreferencesKey("auto_check_update")
         val historyLimit = intPreferencesKey("history_num")
         val internalLog = booleanPreferencesKey("internal_log_enabled")
+        val logWeb = booleanPreferencesKey("log_web_enabled")
         val debugOpen = booleanPreferencesKey("debug_open")
         val dohName = stringPreferencesKey("doh_name")
         val dohUrl = stringPreferencesKey("doh_url")
@@ -174,6 +177,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAutoCheckUpdate(enabled: Boolean) = edit { it[Keys.autoCheckUpdate] = enabled }
     suspend fun setHistoryLimit(limit: Int) = edit { it[Keys.historyLimit] = limit.coerceIn(10, 1000) }
     suspend fun setInternalLog(enabled: Boolean) = edit { it[Keys.internalLog] = enabled }
+    suspend fun setLogWeb(enabled: Boolean) = edit { it[Keys.logWeb] = enabled }
     suspend fun setDebugOpen(enabled: Boolean) = edit { it[Keys.debugOpen] = enabled }
 
     private val liveCoverSeed = MutableStateFlow<Int?>(null)
@@ -257,7 +261,7 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun resetLiveGroup() = edit { it.remove(Keys.startInLive) }
     suspend fun resetDataGroup() = edit { it.remove(Keys.historyLimit) }
-    suspend fun resetAboutGroup() = edit { p -> listOf(Keys.updateChannel, Keys.githubMirror, Keys.autoCheckUpdate, Keys.internalLog, Keys.debugOpen).forEach { p.remove(it) } }
+    suspend fun resetAboutGroup() = edit { p -> listOf(Keys.updateChannel, Keys.githubMirror, Keys.autoCheckUpdate, Keys.internalLog, Keys.logWeb, Keys.debugOpen).forEach { p.remove(it) } }
 
     // ---- 同步（S23）：设置逐键合并；跟设备有关的键（界面大小、布局模式、电视侧栏）不同步 ----
 
@@ -342,6 +346,7 @@ class SettingsRepository(private val context: Context) {
         autoCheckUpdate = this[Keys.autoCheckUpdate] ?: true,
         historyLimit = this[Keys.historyLimit] ?: 100,
         internalLog = this[Keys.internalLog] ?: true,
+        logWeb = this[Keys.logWeb] ?: false,
         debugOpen = this[Keys.debugOpen] ?: false,
         network = NetworkSettings(
             dohName = this[Keys.dohName].orEmpty(),

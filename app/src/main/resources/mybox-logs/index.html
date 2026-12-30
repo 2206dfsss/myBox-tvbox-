@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>myBox 实时日志</title>
+<style>
+:root{
+  --bg:#f7f9ff;--surface:#ffffff;--surface2:#eef2fb;--on:#181c22;--muted:#5b6472;--line:#d8dee9;
+  --primary:#2f5fb3;--primary-c:#d8e2ff;--on-primary-c:#0f2c5c;--ok:#1f7a4d;--warn:#8a5a00;--err:#ba1a1a;--err-c:#ffdad6;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#111318;--surface:#1b1f26;--surface2:#232831;--on:#e2e2e9;--muted:#a6adbb;--line:#353b46;
+  --primary:#adc6ff;--primary-c:#284777;--on-primary-c:#d8e2ff;--ok:#8ad8a9;--warn:#f0c06a;--err:#ffb4ab;--err-c:#5c1212;
+}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--on);font:14px/1.5 system-ui,-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif}
+body{display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0}
+#state{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;margin-right:auto}
+#state::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok)}
+#state.off::before{background:var(--err)}
+#state.paused::before{background:var(--warn)}
+input[type=search],select{border:1px solid var(--line);background:var(--bg);color:var(--on);border-radius:10px;padding:6px 10px;font:inherit}
+input[type=search]{width:200px}
+button{border:1px solid var(--line);background:none;color:var(--on);font:inherit;padding:6px 12px;border-radius:10px;cursor:pointer}
+button[aria-pressed=true]{background:var(--primary-c);color:var(--on-primary-c);border-color:transparent}
+:is(input,select,button):focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+#banner{padding:8px 16px;background:var(--err-c);color:var(--err);font-size:13px}
+#log{flex:1;overflow:auto;padding:8px 0;font:12.5px/1.55 ui-monospace,Consolas,Menlo,"Noto Sans Mono CJK SC",monospace}
+.r{display:grid;grid-template-columns:96px 14px minmax(0,1fr);gap:0 8px;padding:1px 16px}
+.r:hover{background:var(--surface2)}
+.r time,.r b{color:var(--muted);font-weight:400}
+.r p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.r i{font-style:normal;color:var(--primary);margin-right:8px}
+.W p,.W b{color:var(--warn)}
+.E p,.E b{color:var(--err)}
+#empty{color:var(--muted);text-align:center;padding:48px 16px}
+@media (max-width:640px){.r{grid-template-columns:14px minmax(0,1fr)}.r time{display:none}input[type=search]{flex:1;width:auto}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>myBox 实时日志</h1>
+  <span id="state" role="status">正在连接…</span>
+  <select id="scope" aria-label="来源"><option value="">全部来源</option><option value="script">只看脚本</option><option value="app">只看应用</option></select>
+  <select id="level" aria-label="级别"><option value="DIWE">全部级别</option><option value="WE">警告和错误</option><option value="E">只看错误</option></select>
+  <input id="find" type="search" placeholder="筛选：站点、关键字" autocomplete="off" spellcheck="false">
+  <button id="follow" aria-pressed="true" title="有新日志时自动滚到最下面">跟随</button>
+  <button id="pause" aria-pressed="false">暂停</button>
+  <button id="clear" title="只清空这个页面，不影响设备上的日志">清屏</button>
+  <button id="copy">复制</button>
+  <button id="save">下载</button>
+</header>
+<div id="banner" hidden></div>
+<main id="log"><div id="empty">还没有日志。在设备上操作一下，这里会马上显示。</div></main>
+<script>
+const $ = id => document.getElementById(id), MAX = 5000;
+const log = $('log'), rows = [];
+let session = '', last = 0, paused = false, wake = null;
+
+const visible = r => {
+  const scope = $('scope').value, word = $('find').value.trim().toLowerCase();
+  return (!scope || (scope === 'script') === r.script) && $('level').value.includes(r.level === 'V' ? 'D' : r.level) &&
+    (!word || (r.tag + ' ' + r.text).toLowerCase().includes(word));
+};
+const line = r => `${r.time} ${r.level}/${r.tag}: ${r.text}`;
+const el = (name, text) => { const e = document.createElement(name); e.textContent = text; return e; };
+
+function add(entries) {
+  const box = document.createDocumentFragment();
+  for (const r of entries) {
+    const row = document.createElement('div'), body = document.createElement('p');
+    row.className = 'r ' + r.level;
+    body.append(el('i', r.tag), r.text);
+    row.append(el('time', r.time), el('b', r.level), body);
+    row.hidden = !visible(r);
+    r.row = row;
+    rows.push(r);
+    box.append(row);
+  }
+  log.append(box);
+  while (rows.length > MAX) rows.shift().row.remove();
+  done();
+}
+function done() {
+  $('empty').hidden = rows.some(r => !r.row.hidden);
+  $('empty').textContent = rows.length ? '没有符合筛选条件的日志。' : '还没有日志。在设备上操作一下，这里会马上显示。';
+  if ($('follow').ariaPressed === 'true') log.scrollTop = log.scrollHeight;
+}
+function state(text, cls) { $('state').textContent = text; $('state').className = cls || ''; }
+function banner(text) { $('banner').hidden = !text; $('banner').textContent = text || ''; }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function run() {
+  for (;;) {
+    if (paused) { await new Promise(r => { wake = r; }); continue; }
+    try {
+      const res = await fetch(`/logs/data?session=${session}&after=${last}`, { cache: 'no-store' });
+      if (!res.ok) { state('已断开', 'off'); banner(await res.text()); await sleep(3000); continue; }
+      const page = await res.json();
+      if (session && session !== page.session) add([{ time: '', level: 'I', tag: '页面', text: '—— myBox 重新启动了 ——', script: false }]);
+      session = page.session;
+      last = page.last;
+      if (page.entries.length) add(page.entries);
+      banner(page.recording ? '' : '运行日志关着，不会记录：在 myBox 的 设置 › 关于与更新 里打开「运行日志」。');
+      if (!paused) state('实时');
+      await sleep(page.recording ? 100 : 2000);
+    } catch (e) {
+      state('连不上设备，正在重试', 'off');
+      await sleep(2000);
+    }
+  }
+}
+
+const shown = () => rows.filter(r => !r.row.hidden).map(line).join('\n');
+const flash = (button, text) => { const old = button.textContent; button.textContent = text; setTimeout(() => { button.textContent = old; }, 1200); };
+for (const id of ['scope', 'level', 'find']) $(id).addEventListener('input', () => { rows.forEach(r => { r.row.hidden = !visible(r); }); done(); });
+$('follow').onclick = e => { e.target.ariaPressed = String(e.target.ariaPressed !== 'true'); done(); };
+// 往上翻看时停止跟随，翻回最下面再继续
+log.addEventListener('scroll', () => { $('follow').ariaPressed = String(log.scrollHeight - log.scrollTop - log.clientHeight < 24); });
+$('pause').onclick = e => {
+  paused = !paused;
+  e.target.ariaPressed = String(paused);
+  e.target.textContent = paused ? '继续' : '暂停';
+  state(paused ? '已暂停' : '实时', paused ? 'paused' : '');
+  if (!paused && wake) wake();
+};
+$('clear').onclick = () => { rows.splice(0).forEach(r => r.row.remove()); done(); };
+$('copy').onclick = e => {
+  // 局域网地址不是 https，navigator.clipboard 用不了
+  const area = document.createElement('textarea');
+  area.value = shown();
+  document.body.append(area);
+  area.select();
+  flash(e.target, document.execCommand('copy') ? '已复制' : '复制失败');
+  area.remove();
+};
+$('save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([shown()], { type: 'text/plain;charset=utf-8' }));
+  a.download = `myBox-log-${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+run();
+</script>
+</body>
+</html>

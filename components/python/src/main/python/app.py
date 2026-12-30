@@ -4,12 +4,14 @@
 # myBox 改动：
 # - 插件由宿主用 OkHttp 下载好再交给 `registerPlugin`（失败时沿用旧缓存），依赖插件同理；
 # - HTTPS → Java HTTP 兜底（§7.13.7）改走 `com.github.mytv.box.spider.py.PyHost.request`；
+# - `print` / `self.log` / 报错输出抄一份到运行日志（`PyHost.log`）；
 # - 补 `searchContentPage`（三参分页搜索）、`isVideoFormat` / `manualVideoCheck` / `action` 转发、`proxy` 别名。
 import os
 import requests
 from urllib import parse
 import json
 import sys
+import threading
 import crypto_protocol_dh  # noqa: F401  PyCryptodome Crypto.Protocol.DH 垫片
 sys.dont_write_bytecode = True
 
@@ -20,6 +22,47 @@ try:
     from com.github.mytv.box.spider.py import PyHost as _PythonHttp
 except Exception:
     _PythonHttp = None
+
+class _HostStream:
+    """脚本的 print、self.log 和报错输出：照旧进 logcat，再按行抄一份到 myBox 的运行日志。"""
+
+    MAX_PENDING = 4000
+
+    def __init__(self, stream, level, emit):
+        self._stream = stream
+        self._level = level
+        self._emit = emit
+        self._local = threading.local()  # 几个线程同时 print 时各自拼行，不互相穿插
+
+    def write(self, text):
+        count = self._stream.write(text)
+        head, newline, rest = (getattr(self._local, 'pending', '') + text).rpartition('\n')
+        if len(rest) > self.MAX_PENDING:
+            head, rest = head + newline + rest, ''
+        self._local.pending = rest
+        self._send(head)
+        return count
+
+    def flush(self):
+        self._stream.flush()
+        rest, self._local.pending = getattr(self._local, 'pending', ''), ''
+        self._send(rest)
+
+    def _send(self, text):
+        if text.strip():
+            try:
+                self._emit(self._level, text)
+            except Exception:
+                pass  # 日志出错不能影响脚本
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+# 旧版 app 的 PyHost 没有 log，这时只有 logcat
+_host_log = getattr(_PythonHttp, 'log', None)
+if _host_log is not None:
+    sys.stdout = _HostStream(sys.stdout, 'I', _host_log)
+    sys.stderr = _HostStream(sys.stderr, 'W', _host_log)
 
 class _JavaResponse:
     def __init__(self, payload, url):

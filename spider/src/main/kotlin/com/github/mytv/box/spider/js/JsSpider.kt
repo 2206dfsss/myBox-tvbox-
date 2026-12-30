@@ -2,11 +2,13 @@ package com.github.mytv.box.spider.js
 
 import android.content.Context
 import android.util.Base64
+import android.util.Log
 import com.github.catvod.crawler.Spider
 import com.github.catvod.crawler.SpiderDebug
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.github.mytv.box.spider.SpiderLog
 import com.github.mytv.box.spider.SpiderRegistry
 import com.github.mytv.box.spider.SpiderResultParser
 import com.github.mytv.box.spider.SpiderSpecs
@@ -78,15 +80,28 @@ internal class JsSpider(
 
     internal fun schedule(task: Runnable, delayMs: Long) = timer.schedule({ post(task) }, delayMs.coerceAtLeast(0), TimeUnit.MILLISECONDS)
 
+    /** 脚本的 console 输出：进 logcat，也进 myBox 的运行日志。 */
+    private fun console(level: Char, info: String?) {
+        SpiderLog.write(level, info)
+        val priority = when (level) {
+            'E' -> Log.ERROR
+            'W' -> Log.WARN
+            'I' -> Log.INFO
+            else -> Log.DEBUG
+        }
+        runCatching { Log.println(priority, "SpiderDebug", "JS[$key] $info") }
+    }
+
     private fun initializeJs() {
+        SpiderLog.bind(key)
         QuickJs.ensureLoaded()
         val c = QuickJSContext.create()
         ctx = c
         c.setConsole(object : QuickJSContext.Console {
-            override fun log(info: String?) = SpiderDebug.log("JS[$key] $info")
-            override fun info(info: String?) = SpiderDebug.log("JS[$key] $info")
-            override fun warn(info: String?) = SpiderDebug.log("JS[$key] WARN $info")
-            override fun error(info: String?) = SpiderDebug.log("JS[$key] ERROR $info")
+            override fun log(info: String?) = console('D', info)
+            override fun info(info: String?) = console('I', info)
+            override fun warn(info: String?) = console('W', info)
+            override fun error(info: String?) = console('E', info)
         })
         emptyModule = c.compileModule(JsScripts.EMPTY_MODULE, "empty.js")
         c.setModuleLoader(object : QuickJSContext.BytecodeModuleLoader() {

@@ -63,6 +63,7 @@ import com.github.mytv.box.diag.CrashReport
 import com.github.mytv.box.diag.CrashReporter
 import com.github.mytv.box.diag.DiagItem
 import com.github.mytv.box.diag.DiagnosticBundle
+import com.github.mytv.box.diag.LogPageRoute
 import com.github.mytv.box.ui.components.AmbientScaffold
 import com.github.mytv.box.ui.components.GlassPanel
 import com.github.mytv.box.ui.components.PanelDivider
@@ -93,6 +94,10 @@ fun FeedbackScreen(container: AppContainer, open: (NavKey) -> Unit, back: () -> 
     val settings by container.settings.settings.collectAsStateWithLifecycle(AppSettings())
     val sources by container.sources.state.collectAsStateWithLifecycle()
     val sites by container.sites.collectAsStateWithLifecycle()
+
+    val remote by container.remote.config.collectAsStateWithLifecycle()
+    val lanHost by container.remote.lanHost.collectAsStateWithLifecycle()
+    val port by container.remote.port.collectAsStateWithLifecycle()
 
     // 崩溃报告没有可观察的数据源：进页面、删除后按 CrashReportsBus 重读
     val crashVersion by CrashReportsBus.version.collectAsStateWithLifecycle()
@@ -194,6 +199,12 @@ fun FeedbackScreen(container: AppContainer, open: (NavKey) -> Unit, back: () -> 
             if (settings.internalLog) {
                 PanelDivider(inset = false)
                 PanelRow("查看运行日志", subtitle = "现在有 $logCount 条，可以复制", onClick = { open(AppLogRoute) })
+                PanelDivider(inset = false)
+                FeedbackSwitchRow(
+                    title = "浏览器实时日志", subtitle = LogPageRoute.hint(settings.logWeb, remote.lanAccess, lanHost, port),
+                    checked = settings.logWeb,
+                    onChange = { v -> scope.launch { container.settings.setLogWeb(v) } },
+                )
             }
             PanelDivider(inset = false)
             FeedbackSwitchRow(

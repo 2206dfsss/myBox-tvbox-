@@ -15,6 +15,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.github.mytv.box.diag.AppLog
 import com.github.mytv.box.diag.CrashReporter
+import com.github.mytv.box.spider.SpiderLog
 import com.github.mytv.box.tvbox.LocalFiles
 import com.github.mytv.box.tvbox.net.ImageUrlHeadersInterceptor
 import kotlin.concurrent.thread
@@ -40,6 +41,7 @@ class MyBoxApplication : Application(), SingletonImageLoader.Factory, Configurat
                 else -> Log.d(tag, message)
             }
         }
+        SpiderLog.sink = { level, site, message -> AppLog.script(level, site, message) }
         // clan://localhost/…、file://TVBoxOSC/… 都从共享存储根目录算起
         LocalFiles.sharedRoot = Environment.getExternalStorageDirectory()?.absolutePath
         container = AppContainer(this)
