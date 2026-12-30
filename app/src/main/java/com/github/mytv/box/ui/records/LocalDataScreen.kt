@@ -158,6 +158,15 @@ fun LocalDataScreen(container: AppContainer, back: () -> Unit) {
                 }
             }
 
+            GroupLabel("无痕模式")
+            GlassPanel {
+                PanelRow(
+                    "不记录观看历史", subtitle = "播放时不写入观看历史和播放进度，已有记录保留",
+                    chevron = false, trailing = { Switch(settings.noHistory, null) },
+                    onClick = { scope.launch { container.settings.setNoHistory(!settings.noHistory) } },
+                )
+            }
+
             GroupLabel("清空历史")
             GlassPanel {
                 PanelRow(

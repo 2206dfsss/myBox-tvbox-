@@ -41,4 +41,18 @@ class SettingsRepositoryTest {
         repository.resetAppearance()
         assertEquals(TvNavLayout.defaults(), repository.current().tvNavigation)
     }
+
+    @Test
+    fun `无痕模式写入DataStore并随数据组恢复默认`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repository = SettingsRepository(context)
+        repository.resetDataGroup()
+        assertEquals(false, repository.current().noHistory)
+
+        repository.setNoHistory(true)
+        assertEquals(true, repository.current().noHistory)
+
+        repository.resetDataGroup()
+        assertEquals(false, repository.current().noHistory)
+    }
 }

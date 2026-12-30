@@ -93,6 +93,8 @@ data class AppSettings(
     val autoCheckUpdate: Boolean = true,
     /** 观看历史保留条数（规范 §5.8.0 `history_num`）。 */
     val historyLimit: Int = 100,
+    /** 无痕模式：播放时不写入观看历史和播放进度；已有记录保留。 */
+    val noHistory: Boolean = false,
     /** 运行日志（`internal_log_enabled`）。 */
     val internalLog: Boolean = true,
     /** 「浏览器实时日志」：局域网里的浏览器能打开 `/logs`。 */
@@ -136,6 +138,7 @@ class SettingsRepository(private val context: Context) {
         val githubMirror = stringPreferencesKey("github_mirror")
         val autoCheckUpdate = booleanPreferencesKey("auto_check_update")
         val historyLimit = intPreferencesKey("history_num")
+        val noHistory = booleanPreferencesKey("no_history")
         val internalLog = booleanPreferencesKey("internal_log_enabled")
         val logWeb = booleanPreferencesKey("log_web_enabled")
         val debugOpen = booleanPreferencesKey("debug_open")
@@ -176,6 +179,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGithubMirror(mirror: GithubMirror) = edit { it[Keys.githubMirror] = mirror.name }
     suspend fun setAutoCheckUpdate(enabled: Boolean) = edit { it[Keys.autoCheckUpdate] = enabled }
     suspend fun setHistoryLimit(limit: Int) = edit { it[Keys.historyLimit] = limit.coerceIn(10, 1000) }
+    suspend fun setNoHistory(enabled: Boolean) = edit { it[Keys.noHistory] = enabled }
     suspend fun setInternalLog(enabled: Boolean) = edit { it[Keys.internalLog] = enabled }
     suspend fun setLogWeb(enabled: Boolean) = edit { it[Keys.logWeb] = enabled }
     suspend fun setDebugOpen(enabled: Boolean) = edit { it[Keys.debugOpen] = enabled }
@@ -260,7 +264,10 @@ class SettingsRepository(private val context: Context) {
         listOf(Keys.discoverEnabled, Keys.discoverProviders, Keys.discoverOrder, Keys.discoverHidden).forEach { p.remove(it) }
     }
     suspend fun resetLiveGroup() = edit { it.remove(Keys.startInLive) }
-    suspend fun resetDataGroup() = edit { it.remove(Keys.historyLimit) }
+    suspend fun resetDataGroup() = edit { p ->
+        p.remove(Keys.historyLimit)
+        p.remove(Keys.noHistory)
+    }
     suspend fun resetAboutGroup() = edit { p -> listOf(Keys.updateChannel, Keys.githubMirror, Keys.autoCheckUpdate, Keys.internalLog, Keys.logWeb, Keys.debugOpen).forEach { p.remove(it) } }
 
     // ---- 同步（S23）：设置逐键合并；跟设备有关的键（界面大小、布局模式、电视侧栏）不同步 ----
@@ -345,6 +352,7 @@ class SettingsRepository(private val context: Context) {
         githubMirror = GithubMirror.fromName(this[Keys.githubMirror]),
         autoCheckUpdate = this[Keys.autoCheckUpdate] ?: true,
         historyLimit = this[Keys.historyLimit] ?: 100,
+        noHistory = this[Keys.noHistory] ?: false,
         internalLog = this[Keys.internalLog] ?: true,
         logWeb = this[Keys.logWeb] ?: false,
         debugOpen = this[Keys.debugOpen] ?: false,

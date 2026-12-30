@@ -260,6 +260,7 @@ private suspend fun settingsCatalog(c: AppContainer): List<SettingEntry> {
         pick("update.channel", "更新通道", "稳定版只看正式发布，测试版也接收预发布", "数据", "about", UpdateChannel.entries.map { it.name to it.label }, app.updateChannel.name, "升级 测试版 稳定版 更新") { c.settings.setUpdateChannel(UpdateChannel.valueOf(it)) },
         toggle("update.autoCheck", "自动检查更新", "启动时检查新版本", "数据", "about", app.autoCheckUpdate, "升级 更新") { c.settings.setAutoCheckUpdate(it) },
         intRange("data.historyLimit", "历史保留条数", "观看历史最多保留多少条", "数据", "data", app.historyLimit, 10, 1000, "条", "历史 条数 清理 history") { c.settings.setHistoryLimit(it) },
+        toggle("data.noHistory", "不记录观看历史", "无痕模式：播放时不写入观看历史和播放进度", "数据", "data", app.noHistory, "无痕 隐私 不记录 历史 incognito") { c.settings.setNoHistory(it) },
         toggle("diagnostics.internalLog", "运行日志", "内存里保留最近 500 条脱敏日志", "数据", "data", app.internalLog, "日志 log 诊断") { c.settings.setInternalLog(it) },
         toggle("playback.debugOpen", "播放器调试信息", "播放时显示内核、码率、丢帧与缓冲", "播放", "playback", app.debugOpen, "调试 码率 丢帧 debug") { c.settings.setDebugOpen(it) },
         toggle("discover.enabled", "发现页", "首页顶栏显示发现入口", "外观", "appearance", app.discover.enabled, "发现 目录") { c.settings.setDiscoverEnabled(it) },

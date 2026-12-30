@@ -1248,6 +1248,7 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
 
     /** 定时（每 5 秒）、暂停、切集和离开时调用：写逐集进度和观看历史。 */
     suspend fun saveProgress(positionMs: Long, durationMs: Long, finishedEpisode: Boolean = false) {
+        if (c.settings.current().noHistory) return
         val s = _ui.value
         when (val r = route) {
             is VodPlayerRoute -> {

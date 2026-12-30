@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistRemove
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -89,6 +90,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import coil3.compose.AsyncImage
 import com.github.mytv.box.AppContainer
+import com.github.mytv.box.data.AppSettings
 import com.github.mytv.box.data.ConfigState
 import com.github.mytv.box.data.db.VodRecord
 import com.github.mytv.box.ui.components.AmbientScaffold
@@ -224,6 +226,7 @@ fun HistoryScreen(container: AppContainer, open: (NavKey) -> Unit, back: () -> U
     val records by vm.records.collectAsStateWithLifecycle()
     val siteKeys by vm.siteKeys.collectAsStateWithLifecycle()
     val episodeMap by vm.episodes.collectAsStateWithLifecycle()
+    val settings by container.settings.settings.collectAsStateWithLifecycle(AppSettings())
     val tv = LocalIsTv.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -308,13 +311,29 @@ fun HistoryScreen(container: AppContainer, open: (NavKey) -> Unit, back: () -> U
 
     AmbientScaffold(
         title = "观看历史",
-        subtitle = if (all.isEmpty()) null else "${all.size} 条，记录只保存在这台设备",
+        subtitle = when {
+            settings.noHistory -> "无痕模式已开启，播放不写入历史和进度"
+            all.isEmpty() -> null
+            else -> "${all.size} 条，记录只保存在这台设备"
+        },
         back = back,
         ambient = all.firstOrNull { !it.vodPic.isNullOrBlank() }?.vodPic,
         actions = {
             Box(Modifier.padding(end = if (tv) 0.dp else 12.dp)) {
                 GlassIconButton(Icons.Rounded.MoreVert, "更多", onClick = { menu = true })
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (settings.noHistory) "无痕模式（已开启）" else "无痕模式") },
+                        leadingIcon = { Icon(if (settings.noHistory) Icons.Rounded.Check else Icons.Rounded.VisibilityOff, null) },
+                        onClick = {
+                            menu = false
+                            val next = !settings.noHistory
+                            scope.launch {
+                                container.settings.setNoHistory(next)
+                                snackbar.showSnackbar(if (next) "已开启无痕模式：播放不写入历史和进度" else "已关闭无痕模式，恢复记录历史")
+                            }
+                        },
+                    )
                     if (!tv) DropdownMenuItem(text = { Text("多选") }, leadingIcon = { Icon(Icons.Rounded.Check, null) }, onClick = { menu = false; selecting = true })
                     DropdownMenuItem(text = { Text("清空历史") }, leadingIcon = { Icon(Icons.Rounded.DeleteSweep, null) }, onClick = { menu = false; confirmClear = true })
                     DropdownMenuItem(text = { Text("本机数据与备份") }, leadingIcon = { Icon(Icons.Rounded.Storage, null) }, onClick = { menu = false; open(LocalDataRoute) })

@@ -82,6 +82,7 @@ class SettingsSummaryTest {
         assertEquals("列表，3 个站点参与，快速搜索", SettingsSummary.search(SettingsSnapshot(searchGrid = false, fastSearch = true, searchSites = 3)))
         assertEquals("保留 100 条历史；同步到坚果云", SettingsSummary.data(SettingsSnapshot(syncSummary = "同步到坚果云")))
         assertEquals("保留 50 条历史", SettingsSummary.data(SettingsSnapshot(app = AppSettings(historyLimit = 50))))
+        assertEquals("不记录历史", SettingsSummary.data(SettingsSnapshot(app = AppSettings(noHistory = true))))
         assertEquals("myBox 1.0（构建 128），有新版本", SettingsSummary.about(SettingsSnapshot(versionName = "1.0", versionCode = 128, hasUpdate = true)))
     }
 

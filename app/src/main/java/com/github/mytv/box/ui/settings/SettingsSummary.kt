@@ -132,7 +132,7 @@ object SettingsSummary {
     fun library(): String = "刮削规则、TMDB 密钥和 NFO 写回"
 
     fun data(s: SettingsSnapshot): String =
-        "保留 ${s.app.historyLimit} 条历史" + (s.syncSummary?.let { "；$it" } ?: "")
+        (if (s.app.noHistory) "不记录历史" else "保留 ${s.app.historyLimit} 条历史") + (s.syncSummary?.let { "；$it" } ?: "")
 
     fun about(s: SettingsSnapshot): String {
         val v = "myBox ${s.versionName}（构建 ${s.versionCode}）"

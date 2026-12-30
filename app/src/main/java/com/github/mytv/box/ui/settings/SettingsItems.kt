@@ -844,6 +844,13 @@ class SettingsItems(private val ui: SettingsUiState, private val env: SettingsEn
             ) { i -> vm.launch { settings.setHistoryLimit(limits[i]) } },
         )
         add(
+            ToggleItem(
+                "data.noHistory", "不记录观看历史",
+                "无痕模式：播放时不写入观看历史和播放进度，已有记录保留；观看历史页右上角也能开关",
+                app.noHistory, keywords = "无痕 隐私 不记录 历史 播放进度 incognito private",
+            ) { v -> vm.launch { settings.setNoHistory(v) } },
+        )
+        add(
             ActionItem(
                 "data.backup", "备份与恢复", "导出历史、收藏、进度和设置；也能导入旧版 TVBox 的数据库",
                 icon = Icons.Rounded.Backup, keywords = "备份 恢复 导入 导出 tvbox.v3.db",
