@@ -4,17 +4,22 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.os.Build
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
-import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,25 +69,42 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.github.mytv.box.appContainer
 import com.github.mytv.box.tvbox.SniffPage
 import com.github.mytv.box.tvbox.sniff.Sniffer
+import com.github.mytv.box.tvbox.sniff.StreamSignature
 import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 // ---------------------------------------------------------------------------------------------
 // 网页嗅探（设计稿 S11 第二屏，规范 §5.7）：后台 WebView 打开解析页，拦每个子请求——广告返回空响应，
 // 第一个判成视频的地址带上网页的请求头（Referer、UA、Cookie）交给播放器，立即停止。
 // 每页最多 20 秒；站点 click（「页面片段;JS」）原样执行。
+// 页面里嵌的播放框架（iframe）另开一个网页单独打开（FongMi `ParseWebView`）：脚本、点击规则都按框架自己的地址来。
+// 打开的地址不是网页时（没有扩展名、伪装成图片的播放列表），看它的内容是不是视频，是的话直接就用它。
 // ---------------------------------------------------------------------------------------------
 
 enum class SniffLogKind { Request, Ad, Hit }
 
 data class SniffLog(val url: String, val kind: SniffLogKind)
 
-/** 一个嗅探页面的状态：WebView、计数和请求日志（界面线程读，拦截线程写的部分先投递到主线程）。 */
+/**
+ * 一个嗅探页面的状态：WebView、计数和请求日志（界面线程读，拦截线程写的部分先投递到主线程）。
+ * [videoCheck] 是站点爬虫自己的判定（`manualVideoCheck` 为 true 时才有）：有结论就以它为准，返回 null 再走通用规则。
+ */
 @Stable
-class SniffSession(context: Context, val page: SniffPage, private val sniffer: Sniffer, private val siteClick: String?) {
+class SniffSession(
+    private val context: Context,
+    val page: SniffPage,
+    private val sniffer: Sniffer,
+    private val siteClick: String?,
+    private val videoCheck: ((String) -> Boolean?)? = null,
+) {
     var checked by mutableIntStateOf(0)
         private set
     var ads by mutableIntStateOf(0)
@@ -91,60 +113,36 @@ class SniffSession(context: Context, val page: SniffPage, private val sniffer: S
         private set
     var currentUrl by mutableStateOf(page.url)
         private set
+
+    /** 页面打不开（断网、HTTP 错误、网页进程崩溃）时的原因：不用再干等满 20 秒。 */
+    var failure by mutableStateOf<String?>(null)
+        private set
     val log = mutableStateListOf<SniffLog>()
-    private val done = AtomicBoolean(false)
-    @Volatile private var pageUrl: String = page.url
     var onHit: (String, Map<String, String>) -> Unit = { _, _ -> }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    val webView: WebView = WebView(context).apply {
-        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        isFocusable = false
-        isFocusableInTouchMode = false
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            mediaPlaybackRequiresUserGesture = false
-            loadWithOverviewMode = true
-            useWideViewPort = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            javaScriptCanOpenWindowsAutomatically = false
-            blockNetworkImage = true
-            page.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.let { userAgentString = it.value }
-        }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        webChromeClient = WebChromeClient()
-        webViewClient = Client()
-    }
-    private val userAgent: String = webView.settings.userAgentString
+    private val done = AtomicBoolean(false)
+    private val client = context.appContainer.mediaHttp.client()
 
-    fun start() {
-        val headers = page.headers.filterKeys { !it.equals("User-Agent", true) }
-        webView.loadUrl(page.url, headers)
-    }
+    /** 已经单独打开过的播放框架地址（拦截线程写）。 */
+    private val framed: MutableSet<String> = Collections.synchronizedSet(HashSet())
+    private val children = ArrayList<Frame>()
+    private val root = Frame(page.url, page.headers, detect = true)
+
+    val webView: WebView get() = root.webView
+
+    fun start() = root.start()
 
     /** 再执行一次点击脚本（有的播放器要等页面里的脚本初始化完）。 */
     fun runScripts() {
-        if (done.get()) return
-        val url = pageUrl
-        val scripts = sniffer.pageScripts(url) + listOfNotNull(page.click?.takeIf(String::isNotBlank)) + sniffer.clickScripts(url, siteClick)
-        if (scripts.isEmpty()) return
-        scripts.distinct().forEach { webView.evaluateJavascript(it, null) }
-        clicked = true
+        root.runScripts()
+        children.toList().forEach { it.runScripts() }
     }
 
     fun destroy() {
         done.set(true)
-        webView.apply {
-            stopLoading()
-            webViewClient = WebViewClient()
-            (parent as? ViewGroup)?.removeView(this)
-            loadUrl("about:blank")
-            clearHistory()
-            removeAllViews()
-            destroy()
-        }
+        children.forEach { it.destroy() }
+        children.clear()
+        root.destroy()
     }
 
     private fun record(entry: SniffLog) {
@@ -156,60 +154,267 @@ class SniffSession(context: Context, val page: SniffPage, private val sniffer: S
         }
     }
 
-    private inner class Client : WebViewClient() {
-        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-            pageUrl = url
-            currentUrl = url
-        }
+    /** 主线程：给播放框架单独开一个网页。 */
+    private fun openFrame(url: String, headers: Map<String, String>) {
+        if (done.get() || failure != null) return
+        val child = Frame(url, headers, detect = false)
+        children += child
+        child.start()
+    }
 
-        override fun onPageFinished(view: WebView, url: String) {
-            pageUrl = url
-            runScripts()
+    private fun onFrameFailed(frame: Frame, reason: String) {
+        if (done.get()) return
+        frame.failed = reason
+        if (frame !== root) {
+            children -= frame
+            // 还在它自己的回调里，等回调走完再销毁
+            mainHandler.post { frame.destroy() }
         }
+        // 外层页面坏了，已经单独打开的播放框架仍可能出地址
+        root.failed?.let { if (children.isEmpty()) failure = it }
+    }
 
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val scheme = request.url.scheme?.lowercase()
-            // 网页想拉起别的应用（intent://、weixin:// …）时拦下
-            return scheme != "http" && scheme != "https"
-        }
+    /** 一个 WebView：站点给的页面，或者从它里面拎出来的播放框架。只有外层页面再往下找框架（[detect]）。 */
+    private inner class Frame(val url: String, val headers: Map<String, String>, val detect: Boolean) {
+        @Volatile private var pageUrl: String = url
+        private var generation = 0
+        private var destroyed = false
+        private var crashed = false
+        var failed: String? = null
 
-        @SuppressLint("WebViewClientOnReceivedSslError")
-        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-            // 与 TVBox 一致：解析页证书常有问题，嗅探页里继续加载（页面不接触用户数据）
-            handler.proceed()
-        }
-
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            if (done.get()) return empty()
-            val url = request.url.toString()
-            if (url.startsWith("data:") || url.startsWith("blob:")) return null
-            val page = pageUrl
-            if (sniffer.isAd(url)) {
-                record(SniffLog(url, SniffLogKind.Ad))
-                return empty()
+        @SuppressLint("SetJavaScriptEnabled")
+        val webView: WebView = WebView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            isFocusable = false
+            isFocusableInTouchMode = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                loadWithOverviewMode = true
+                useWideViewPort = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                javaScriptCanOpenWindowsAutomatically = false
+                headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.let { userAgentString = it.value }
             }
-            if (sniffer.isMedia(url, page, null)) {
-                if (!done.compareAndSet(false, true)) return empty()
-                record(SniffLog(url, SniffLogKind.Hit))
-                val headers = LinkedHashMap<String, String>()
-                request.requestHeaders?.forEach { (k, v) ->
-                    if (!k.equals("Range", true) && !k.equals("Accept-Encoding", true)) headers[k] = v
+            // 不设 WebChromeClient：alert / confirm 直接当作关闭，不会弹出来把页面脚本卡住
+            webViewClient = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) CrashSafeClient() else Client()
+            // WebView 显示不了的内容（没有扩展名的播放列表常是 application/octet-stream）会变成下载
+            setDownloadListener { url, _, _, _, _ -> peek(url, ownPage = false) }
+        }
+        private val userAgent: String = webView.settings.userAgentString
+
+        fun start() {
+            CookieManager.getInstance().apply {
+                setAcceptCookie(true)
+                setAcceptThirdPartyCookies(webView, true)
+                headers.entries.firstOrNull { it.key.equals("Cookie", true) }?.value
+                    ?.split(';')?.map(String::trim)?.filter { it.contains('=') }?.forEach { setCookie(url, it) }
+            }
+            // 播放框架的网页不挂到界面上，要自己给它一个尺寸：0×0 的页面里播放器不初始化，也没法点
+            if (!detect) {
+                val metrics = context.resources.displayMetrics
+                webView.measure(
+                    View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY),
+                )
+                webView.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+            }
+            webView.loadUrl(url, headers.filterKeys { !it.equals("User-Agent", true) })
+        }
+
+        fun runScripts(thenClick: Boolean = false) {
+            if (done.get() || destroyed || crashed) return
+            val at = pageUrl
+            val scripts = (sniffer.pageScripts(at) + listOfNotNull(page.click?.takeIf(String::isNotBlank)) + sniffer.clickScripts(at, siteClick)).distinct()
+            scripts.forEach { webView.evaluateJavascript(it, null) }
+            val selectors = if (thenClick) sniffer.clickSelectors(at) else emptyList()
+            if (scripts.isNotEmpty() || selectors.isNotEmpty()) clicked = true
+            if (selectors.isNotEmpty()) click(selectors, 0, 0, generation)
+        }
+
+        fun destroy() {
+            if (destroyed) return
+            destroyed = true
+            if (crashed) {
+                // 网页进程已经没了，除了移除和销毁，别的调用都不行
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.destroy()
+                return
+            }
+            webView.apply {
+                stopLoading()
+                webViewClient = WebViewClient()
+                (parent as? ViewGroup)?.removeView(this)
+                loadUrl("about:blank")
+                clearHistory()
+                removeAllViews()
+                destroy()
+            }
+        }
+
+        /** 依次点 [selectors]：元素还没出来就每 250 ms 再找一次，最多 5 秒；页面跳走了就停。 */
+        private fun click(selectors: List<String>, index: Int, attempt: Int, at: Int) {
+            if (done.get() || destroyed || at != generation || index >= selectors.size) return
+            webView.evaluateJavascript(locateScript(selectors[index])) { value ->
+                if (done.get() || destroyed || at != generation) return@evaluateJavascript
+                val point = runCatching { JSONArray(value).let { a -> List(a.length()) { a.getDouble(it).toFloat() } } }.getOrNull()
+                if (point == null || point.size != 4 || point[2] <= 0 || point[3] <= 0) {
+                    if (attempt + 1 < CLICK_ATTEMPTS) mainHandler.postDelayed({ click(selectors, index, attempt + 1, at) }, CLICK_RETRY_MS)
+                    return@evaluateJavascript
                 }
-                if (headers.keys.none { it.equals("Referer", true) }) headers["Referer"] = page
-                if (headers.keys.none { it.equals("User-Agent", true) }) headers["User-Agent"] = userAgent
-                CookieManager.getInstance().getCookie(url)?.takeIf(String::isNotBlank)?.let { headers["Cookie"] = it }
-                mainHandler.post { onHit(url, headers) }
-                return empty()
+                touch(point[0] * webView.width / point[2], point[1] * webView.height / point[3])
+                mainHandler.postDelayed({ click(selectors, index + 1, 0, at) }, CLICK_RETRY_MS)
             }
-            record(SniffLog(url, SniffLogKind.Request))
-            return null
         }
 
-        private fun empty() = WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+        private fun touch(x: Float, y: Float) {
+            val downTime = SystemClock.uptimeMillis()
+            fun send(action: Int) {
+                val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                webView.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            send(MotionEvent.ACTION_DOWN)
+            mainHandler.postDelayed({ if (!destroyed) send(MotionEvent.ACTION_UP) }, 50)
+        }
+
+        private val peeked = HashSet<String>()
+
+        /** 主线程：[address] 返回的不是网页，看内容是不是视频。[ownPage]：它就是当前页面，不是视频就不用再等了。 */
+        private fun peek(address: String, ownPage: Boolean) {
+            if (done.get() || destroyed || !peeked.add(address)) return
+            val sent = playHeaders(headers, address)
+            thread(name = "SniffPeek") {
+                val kind = client.peekKind(address, sent)
+                mainHandler.post {
+                    if (destroyed) return@post
+                    if (kind == StreamSignature.Kind.Unknown) {
+                        if (ownPage && address == pageUrl) onFrameFailed(this, "地址返回的不是网页，也不是视频")
+                    } else if (done.compareAndSet(false, true)) {
+                        record(SniffLog(address, SniffLogKind.Hit))
+                        onHit(address, sent)
+                    }
+                }
+            }
+        }
+
+        /** 播放 [address] 要带的请求头：网页发出的那些，加上网页的 UA 和 Cookie。 */
+        private fun playHeaders(sent: Map<String, String>, address: String): Map<String, String> {
+            val headers = LinkedHashMap<String, String>()
+            sent.forEach { (k, v) -> if (!k.equals("Range", true) && !k.equals("Accept-Encoding", true)) headers[k] = v }
+            if (headers.keys.none { it.equals("User-Agent", true) }) headers["User-Agent"] = userAgent
+            CookieManager.getInstance().getCookie(address)?.takeIf(String::isNotBlank)?.let { headers["Cookie"] = it }
+            return headers
+        }
+
+        private fun isVideo(url: String, document: Boolean): Boolean {
+            // 单独打开的播放框架，它自己的地址里常带着原始 m3u8，不能算命中
+            if (!detect && url == this.url) return false
+            videoCheck?.invoke(url)?.let { return it }
+            // 网页文档只看路径：`/player.php?vid=….m3u8` 是播放页，不是视频
+            if (document && !Sniffer.isMediaPath(url)) return false
+            return sniffer.isMedia(url, pageUrl)
+        }
+
+        private open inner class Client : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                generation++
+                pageUrl = url
+                if (detect) currentUrl = url
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                if (failed != null) return
+                pageUrl = url
+                runScripts(thenClick = true)
+                if (url.startsWith("http")) view.evaluateJavascript("document.contentType") { type ->
+                    if (!type.contains("html") && !type.contains("xml") && type != "null") peek(url, ownPage = true)
+                }
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val scheme = request.url.scheme?.lowercase()
+                // 网页想拉起别的应用（intent://、weixin:// …）时拦下
+                return scheme != "http" && scheme != "https"
+            }
+
+            @SuppressLint("WebViewClientOnReceivedSslError")
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                // 与 TVBox 一致：解析页证书常有问题，嗅探页里继续加载（页面不接触用户数据）
+                handler.proceed()
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) onFrameFailed(this@Frame, "网页打不开（${error.description}）")
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (!request.isForMainFrame) return
+                // Cloudflare 的验证页也是 403 / 503，但过几秒会自己跳到正常页面
+                if (response.responseHeaders.orEmpty().any { it.key.equals("cf-mitigated", true) }) return
+                onFrameFailed(this@Frame, "网页返回 HTTP ${response.statusCode}")
+            }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (done.get()) return empty()
+                val url = request.url.toString()
+                if (url.startsWith("data:") || url.startsWith("blob:") || url.startsWith("about:")) return null
+                if (sniffer.isAd(url)) {
+                    record(SniffLog(url, SniffLogKind.Ad))
+                    return empty()
+                }
+                val requestHeaders = request.requestHeaders.orEmpty()
+                val accept = requestHeaders.entries.firstOrNull { it.key.equals("Accept", true) }?.value
+                val document = request.isForMainFrame || accept?.contains("text/html") == true
+                if (isVideo(url, document)) {
+                    if (!done.compareAndSet(false, true)) return empty()
+                    record(SniffLog(url, SniffLogKind.Hit))
+                    // 网页没带 Referer 就不补：播放页常特意设成 no-referrer，补上反而会被视频服务器拒绝
+                    val headers = playHeaders(requestHeaders, url)
+                    mainHandler.post { onHit(url, headers) }
+                    return empty()
+                }
+                record(SniffLog(url, SniffLogKind.Request))
+                if (detect && !request.isForMainFrame && (accept == null || document) && Sniffer.isPlayerFrame(url) &&
+                    framed.size < MAX_FRAMES && framed.add(url)
+                ) {
+                    mainHandler.post { openFrame(url, requestHeaders) }
+                }
+                return null
+            }
+
+            private fun empty() = WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+        }
+
+        /** 网页进程崩溃（低内存电视盒子上常见）时只算这个页面失败，不带垮应用。 */
+        @RequiresApi(Build.VERSION_CODES.O)
+        private inner class CrashSafeClient : Client() {
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                crashed = true
+                onFrameFailed(this@Frame, "网页进程异常退出")
+                return true
+            }
+        }
     }
 
     companion object {
         const val MAX_LOG = 60
+
+        /** 一个页面里最多单独打开几个播放框架：每个都是一个完整网页，电视盒子内存有限。 */
+        private const val MAX_FRAMES = 3
+        private const val CLICK_ATTEMPTS = 20
+        private const val CLICK_RETRY_MS = 250L
+
+        /** 找到元素、滚到中间，返回 `[中心 x, 中心 y, 视口宽, 视口高]`（CSS 像素）；没有或不可见返回 null。 */
+        private fun locateScript(selector: String): String =
+            "(function(){var e=document.querySelector(${JSONObject.quote(selector)});if(!e)return null;" +
+                "e.scrollIntoView({block:'center',inline:'center'});" +
+                "var r=e.getBoundingClientRect(),s=getComputedStyle(e);" +
+                "if(r.width<=0||r.height<=0||s.display==='none'||s.visibility==='hidden')return null;" +
+                "return [r.left+r.width/2,r.top+r.height/2,innerWidth,innerHeight];})()"
     }
 }
 
@@ -228,6 +433,7 @@ fun WebSniffer(
     onHit: (String, Map<String, String>) -> Unit,
     onPageFailed: (Int, String) -> Unit,
     modifier: Modifier = Modifier,
+    videoCheck: ((String) -> Boolean?)? = null,
 ) {
     val context = LocalContext.current
     val hit by rememberUpdatedState(onHit)
@@ -235,7 +441,7 @@ fun WebSniffer(
     val active = if (concurrent) pages.take(4) else listOfNotNull(pages.getOrNull(pageIndex))
     val sessions = active.map { page ->
         key(page.url) {
-            val session = remember { SniffSession(context, page, sniffer, siteClick) }
+            val session = remember { SniffSession(context, page, sniffer, siteClick, videoCheck) }
             session.onHit = { url, headers -> hit(url, headers) }
             DisposableEffect(session) {
                 session.start()
@@ -257,6 +463,10 @@ fun WebSniffer(
                 // 页面里的播放器常常要等脚本跑完才接得住点击
                 sessions.forEach { it.runScripts() }
                 clickedAgain = true
+            }
+            if (sessions.all { it.failure != null }) {
+                failed(pageIndex, first.failure.orEmpty())
+                break
             }
             if (remaining <= 0) {
                 failed(pageIndex, "20 秒内没有视频请求")

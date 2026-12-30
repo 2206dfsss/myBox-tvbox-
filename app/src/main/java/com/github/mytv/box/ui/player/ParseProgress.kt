@@ -100,7 +100,7 @@ fun ParseProgressView(
     val running = steps.getOrNull(current)?.takeIf { it.status == StepStatus.Running } ?: steps.lastOrNull { it.status == StepStatus.Running }
     val started = steps.firstOrNull()?.startedAt?.takeIf { it > 0 } ?: now
     val title = if (sniffing) "正在嗅探网页" else "正在解析"
-    val hint = if (sniffing) "解析接口没拿到地址，正在后台网页里找视频请求，最多 20 秒。" else "这条线路需要先换成可播放的地址，通常 3 到 10 秒。"
+    val hint = if (sniffing) "正在后台打开网页，找里面的视频请求，最多 20 秒。" else "这条线路需要先换成可播放的地址，通常 3 到 10 秒。"
 
     if (tv) {
         val skipFocus = remember { FocusRequester() }

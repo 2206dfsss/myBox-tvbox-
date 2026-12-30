@@ -1,12 +1,16 @@
 package com.github.mytv.box.data
 
+import com.github.mytv.box.spider.SpiderVodSource
 import com.github.mytv.box.tvbox.Parse
 import com.github.mytv.box.tvbox.ParseOutcome
 import com.github.mytv.box.tvbox.ParseResolver
 import com.github.mytv.box.tvbox.PlayTarget
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 
 /**
@@ -37,6 +41,23 @@ class PlayResolver(
         val timeout = (src.site.timeout ?: 15).coerceIn(5, 60) * 1000L
         src.prepare()
         return withTimeout(timeout) { withContext(Dispatchers.IO) { src.play(flag, episodeUrl, vipFlags) } }
+    }
+
+    /**
+     * 站点爬虫自己判断哪些请求是视频（规范 §5.7：`manualVideoCheck()` 为 true 时完全交给 `isVideoFormat(url)`）。
+     * 爬虫没有这个要求时返回 null；返回的函数在嗅探网页的请求线程上调用，爬虫出错时给 null，改走通用规则。
+     */
+    suspend fun videoCheck(siteKey: String): ((String) -> Boolean?)? {
+        val spider = vod.source(siteKey) as? SpiderVodSource ?: return null
+        val manual = try {
+            withTimeoutOrNull(VIDEO_CHECK_TIMEOUT_MS) { spider.manualVideoCheck() } == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        if (!manual) return null
+        return { url -> runCatching { runBlocking { withTimeoutOrNull(VIDEO_CHECK_TIMEOUT_MS) { spider.isVideoFormat(url) } } }.getOrNull() }
     }
 
     /** 线路与解析面板的解析器列表：非空时最前面是「自动」（规范 §5.6）。 */
@@ -76,6 +97,8 @@ class PlayResolver(
     }
 
     companion object {
+        private const val VIDEO_CHECK_TIMEOUT_MS = 3_000L
+
         /** 解析拿到的地址 + 站点给的附加信息（字幕、弹幕、跳过区间、起播位置、提示）。 */
         fun merge(site: PlayTarget, resolved: PlayTarget): PlayTarget = resolved.copy(
             flag = site.flag,

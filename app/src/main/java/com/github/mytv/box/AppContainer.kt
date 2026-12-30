@@ -13,6 +13,8 @@ import com.github.mytv.box.conflux.ConfluxVodSourceProvider
 import com.github.mytv.box.data.AppNetwork
 import com.github.mytv.box.data.ConfigState
 import com.github.mytv.box.data.FavoriteRepository
+import com.github.mytv.box.data.GithubMirror
+import com.github.mytv.box.data.GithubMirrors
 import com.github.mytv.box.data.HistoryRepository
 import com.github.mytv.box.data.LiveApiRepository
 import com.github.mytv.box.data.LiveRepository
@@ -45,6 +47,7 @@ import com.github.mytv.box.spider.SpiderVodSourceProvider
 import com.github.mytv.box.sync.SyncRepository
 import com.github.mytv.box.torrent.TorrentEngine
 import com.github.mytv.box.torrent.TorrentStreamRoute
+import com.github.mytv.box.ui.player.UndisguiseRoute
 import com.github.mytv.box.ui.remote.RemoteHub
 import com.github.mytv.box.update.UpdateController
 import com.github.mytv.box.update.UpdateRepository
@@ -139,7 +142,9 @@ class AppContainer(context: Context) {
     val liveApi = LiveApiRepository(appContext, okHttp)
     val playerSettings = PlayerSettingsRepository(appContext)
     /** 视频标签目录（badges-noframe.json）：磁盘缓存 + 后台刷新；设置页和播放器共用。 */
-    val videoTags = VideoTagRepository(appContext, okHttp, appScope)
+    val videoTags = VideoTagRepository(appContext, okHttp, appScope) { url ->
+        GithubMirrors.candidates(appContext, url, GithubMirror.Auto).mapNotNull { it.urlFor(url) }
+    }
     val parseStats = ParseStats(appContext)
     val playResolver = PlayResolver(vod, mediaHttp, parseStats)
     val mediaExtras = MediaExtras(appContext.cacheDir, mediaHttp)
@@ -149,6 +154,9 @@ class AppContainer(context: Context) {
 
     /** 需要 Digest 认证的 WebDAV 文件经本地服务转发（`/relay/<令牌>/<文件名>`）。 */
     val httpRelay = HttpRelayRoute()
+
+    /** 切片前面拼了图片的 HLS，FSPlayer 自己认不出，经本地服务去掉图片再给它（`/undisguise/<令牌>/...`）。 */
+    val undisguise = UndisguiseRoute(mediaHttp::client)
 
     /** type 3（jar / JS / drpy2 / Python）爬虫与 type 4 接口；构造时只初始化运行时，爬虫按站点懒加载。 */
     val spiders = SpiderVodSourceProvider(appContext, okHttp, pythonEngine = ComponentPythonEngine(appContext, components))
@@ -198,6 +206,7 @@ class AppContainer(context: Context) {
         server.register(spiders.proxyRoute)
         server.register(smbStream)
         server.register(httpRelay)
+        server.register(undisguise)
         server.register(TorrentStreamRoute(torrent))
         server.register(media.localStream)
         media.start()

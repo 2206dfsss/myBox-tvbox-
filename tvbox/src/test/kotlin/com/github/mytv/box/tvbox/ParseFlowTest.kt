@@ -69,7 +69,13 @@ class ParseFlowTest {
             Parse(name = "自动", type = 4),
         )
         val resolver = ParseResolver(testClient())
-        assertEquals(listOf("J1", "并发", "原始页面", "W1"), resolver.plan(target, parses).map { it.name })
+        // 大平台播放页（v.qq.com）：嗅探原网页拿不到正片，没进白名单也先走解析
+        assertEquals(listOf("J1", "并发", "W1", "原始页面"), resolver.plan(target, parses).map { it.name })
+        // 站点给的是播放框架：先用 WebView 打开它，嗅探不到再问解析
+        val frame = target.copy(url = "https://jx.example.com/player/ec.php?code=pai&if=1&url=https://cdn/a.m3u8")
+        assertEquals(listOf("原始页面", "J1", "并发", "W1"), resolver.plan(frame, parses).map { it.name })
+        assertEquals(listOf("J1", "并发", "W1", "原始页面"), resolver.plan(frame.copy(jx = true), parses).map { it.name })
+        assertEquals(listOf("J1", "并发", "W1", "原始页面"), resolver.plan(frame, parses, vipFlags = listOf("QQ")).map { it.name })
         assertEquals(listOf("J1", "并发", "W1", "原始页面"), resolver.plan(target, parses, vipFlags = listOf("QQ")).map { it.name })
         assertEquals(listOf("json"), resolver.plan(target.copy(playUrl = "json:http://site/?url="), parses).map { it.name })
         assertEquals(listOf("W1"), resolver.plan(target.copy(playUrl = "parse:W1"), parses).map { it.name })
@@ -99,6 +105,9 @@ class ParseFlowTest {
             val web = Parse(name = "W", type = 0, url = "https://web/?url=", header = JsonObject(mapOf("User-Agent" to JsonPrimitive("W-UA"))), click = "js();")
             val sniff = resolver.execute(web, target) as ParseOutcome.Sniff
             assertEquals(listOf(SniffPage("https://web/?url=$page", mapOf("User-Agent" to "W-UA"), "js();", "W")), sniff.pages)
+            // 解析没配请求头 → 用站点给的
+            val inherited = resolver.execute(web.copy(header = null), target.copy(headers = mapOf("Referer" to "http://site/"))) as ParseOutcome.Sniff
+            assertEquals(mapOf("Referer" to "http://site/"), inherited.pages.single().headers)
             val original = resolver.execute(ParseResolver.ORIGINAL_PAGE, target.copy(headers = mapOf("A" to "b"))) as ParseOutcome.Sniff
             assertEquals(page, original.pages.single().url)
             assertEquals(mapOf("A" to "b"), original.pages.single().headers)

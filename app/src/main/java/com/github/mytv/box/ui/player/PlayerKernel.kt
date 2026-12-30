@@ -89,6 +89,8 @@ class Media3KernelPlayer(
         if (listener in listeners) return
         val proxy = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                // 引擎正在换一种格式重新打开，这个错误不算数
+                if (engine?.retried === error) return
                 listener.onError(
                     playbackErrorMessage(error),
                     behindLiveWindow = error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,

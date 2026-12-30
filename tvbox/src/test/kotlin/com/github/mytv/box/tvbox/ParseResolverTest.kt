@@ -138,7 +138,10 @@ class ParseResolverTest {
         )
         val target = PlayTarget(page, needsParse = true, flag = "qq")
         assertEquals(listOf("https://w1/?url=$page", page), resolver.sniffUrls(target, parses, vipFlags = listOf("qq")))
-        assertEquals(listOf(page, "https://w1/?url=$page"), resolver.sniffUrls(target, parses))
+        // 大平台播放页：线路名没进白名单也先走解析
+        assertEquals(listOf("https://w1/?url=$page", page), resolver.sniffUrls(target, parses))
+        val frame = "https://jx.example.com/player/ec.php?url=https://cdn/a.m3u8"
+        assertEquals(listOf(frame, "https://w1/?url=$frame"), resolver.sniffUrls(target.copy(url = frame), parses))
         assertEquals(listOf("https://jx.site/?url=$page"), resolver.sniffUrls(target.copy(playUrl = "https://jx.site/?url="), parses))
         assertEquals(listOf("https://w2/?url=$page"), resolver.sniffUrls(target.copy(playUrl = "parse:W2"), parses))
         assertEquals(emptyList<String>(), resolver.sniffUrls(target.copy(needsParse = false), parses))

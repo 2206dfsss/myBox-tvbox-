@@ -24,6 +24,7 @@ import com.github.mytv.box.component.RuntimeComponent
 import com.github.mytv.box.data.AspectMode
 import com.github.mytv.box.data.PreparedSubtitle
 import com.github.mytv.box.diag.AppLog
+import com.github.mytv.box.tvbox.sniff.StreamSignature
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +50,7 @@ class FsPlayerEngine(
     private val context: Context,
     private val components: ComponentManager,
     private val client: OkHttpClient,
+    private val undisguise: UndisguiseRoute,
     private var decoder: com.github.mytv.box.data.DecoderMode = com.github.mytv.box.data.DecoderMode.Hardware,
 ) : KernelPlayer {
 
@@ -117,8 +119,19 @@ class FsPlayerEngine(
         listeners -= listener
     }
 
-    override fun open(media: PlayableMedia, keepPosition: Boolean) {
-        val position = if (keepPosition) currentPosition else media.startPositionMs
+    /** 正在播的是经本地服务去掉图片的地址（[UndisguiseRoute]）。 */
+    private var undisguised = false
+
+    /** 正在检查要不要换成去掉图片的地址，这期间内核报的错误和播完都不算数。 */
+    private var rechecking = false
+
+    override fun open(media: PlayableMedia, keepPosition: Boolean) =
+        start(media, if (keepPosition) currentPosition else media.startPositionMs, media.url)
+
+    /** [url] 平时就是 [media] 的地址，改走本地服务时才不同。 */
+    private fun start(media: PlayableMedia, position: Long, url: String) {
+        undisguised = url != media.url
+        rechecking = false
         current = media
         liveValue = media.live
         playWhenReadyState = true
@@ -159,6 +172,7 @@ class FsPlayerEngine(
                 fail("FSPlayer 不支持内联 DASH，切回 Media3 内核再试")
                 return@launch
             }
+            val hls = !undisguised && withContext(Dispatchers.IO) { isDisguisedHls(media) }
             val player = ensurePlayer() ?: return@launch
             runCatching {
                 if (needsReset) {
@@ -167,11 +181,11 @@ class FsPlayerEngine(
                 } else if (player.getDataSource() != null) {
                     player.stop()
                 }
-                applyOptions(player, media)
+                applyOptions(player, media, hls)
                 // 画面可能在内核创建之前就挂好了（SurfaceView 回调早于组件下载完成），这里补挂一次
                 displayHolder?.let { player.setDisplay(it) } ?: surface?.let { player.setSurface(it) }
                 player.setScalingMode(scalingMode)
-                player.setDataSource(media.url)
+                player.setDataSource(url)
                 player.prepareAsync()
             }.onFailure { e ->
                 needsReset = true
@@ -328,7 +342,35 @@ class FsPlayerEngine(
     }
 
     private fun onPrepared(mp: IMediaPlayer) {
+        if (rechecking) return
         val player = mp as FSPlayer
+        if (!undisguised && playsAsImage(player)) recheck { onReady(player) } else onReady(player)
+    }
+
+    /** 画面轨全是图片编码：可能是切片前面拼了图片，也可能真是音乐文件的封面。 */
+    private fun playsAsImage(player: FSPlayer): Boolean {
+        val codecs = runCatching { player.trackInfo }.getOrNull().orEmpty()
+            .filter { it.trackType == ITrackInfo.MEDIA_TRACK_TYPE_VIDEO }
+            .map { track -> runCatching { track.format?.getString(FSMeta.IJKM_KEY_CODEC_NAME) }.getOrNull()?.trim()?.lowercase(Locale.ROOT) }
+        return codecs.isNotEmpty() && codecs.all { it in IMAGE_CODECS }
+    }
+
+    /** 看看是不是切片前面拼了图片的 HLS：是就改从本地服务读，不是就走 [otherwise]。 */
+    private fun recheck(otherwise: () -> Unit) {
+        val media = current ?: return otherwise()
+        rechecking = true
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            val clean = withContext(Dispatchers.IO) { runCatching { undisguise.open(media.url, media.headers) }.getOrNull() }
+            rechecking = false
+            if (clean == null) return@launch otherwise()
+            AppLog.i("FsPlayer", "切片前面拼了图片，经本地服务去掉后重新打开：${media.url}")
+            needsReset = true
+            start(media, pendingSeekMs, clean)
+        }
+    }
+
+    private fun onReady(player: FSPlayer) {
         prepared = true
         durationMs = runCatching { player.duration }.getOrDefault(0L).takeIf { it > 0 } ?: C.TIME_UNSET
         if (pendingSeekMs > 0) runCatching { player.seekTo(pendingSeekMs) }
@@ -365,6 +407,7 @@ class FsPlayerEngine(
     }
 
     private fun onCompletion() {
+        if (rechecking) return
         needsReset = true
         prepared = false
         notifyPlaying(false)
@@ -376,6 +419,7 @@ class FsPlayerEngine(
     }
 
     private fun onError(what: Int, extra: Int) {
+        if (rechecking) return
         needsReset = true
         val message = when (what) {
             IMediaPlayer.MEDIA_ERROR_IO -> "连接不上视频服务器"
@@ -385,7 +429,8 @@ class FsPlayerEngine(
             else -> "FSPlayer 播放失败（$what/$extra）"
         }
         AppLog.e("FsPlayer", "$message（what=$what extra=$extra）url=${current?.url.orEmpty()}")
-        fail(message)
+        // 图片头也可能直接让 FFmpeg 打不开；网络连不上的不用查
+        if (!undisguised && !prepared && what != IMediaPlayer.MEDIA_ERROR_IO && what != IMediaPlayer.MEDIA_ERROR_TIMED_OUT) recheck { fail(message) } else fail(message)
     }
 
     private fun fail(message: String) {
@@ -407,7 +452,21 @@ class FsPlayerEngine(
         listeners.forEach { it.onIsPlayingChanged(playing) }
     }
 
-    private fun applyOptions(player: FSPlayer, media: PlayableMedia) {
+    /**
+     * 地址看不出是 HLS、内容却是播放列表。FFmpeg 要扩展名或 Content-Type 对得上才肯按 HLS 打开，
+     * 所以这种地址先读个开头，是的话明确告诉它格式。
+     */
+    private fun isDisguisedHls(media: PlayableMedia): Boolean {
+        val url = media.url
+        if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) return false
+        // 地址本身看得出格式的，FFmpeg 自己认得；站点给的 format 不一定对，不参考
+        if (PlayerEngine.mimeOf(null, url) != null) return false
+        val path = url.substringBefore('?').lowercase(Locale.ROOT)
+        if (PLAIN_FILES.any(path::endsWith)) return false
+        return client.peekKind(url, media.headers) == StreamSignature.Kind.Hls
+    }
+
+    private fun applyOptions(player: FSPlayer, media: PlayableMedia, hls: Boolean) {
         val soft = decoder == com.github.mytv.box.data.DecoderMode.Software
         player.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "video-renderer", "auto")
         player.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "framedrop", 5L)
@@ -423,6 +482,8 @@ class FsPlayerEngine(
             player.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "mediacodec-handle-resolution-change", 1L)
         }
         player.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "vn", if (audioOnly) 1L else 0L)
+        // 选项会留到下一次打开，不强制时要清空
+        player.setOption(FSPlayer.OPT_CATEGORY_PLAYER, "iformat", if (hls) "hls" else "")
         player.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "timeout", 15_000_000L)
         player.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "fflags", "+fastseek")
         player.setOption(FSPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", 1_000_000L)
@@ -582,6 +643,12 @@ class FsPlayerEngine(
     }
 
     private companion object {
+        /** FFmpeg 里图片的编码名。 */
+        val IMAGE_CODECS = setOf("png", "mjpeg", "gif", "bmp", "webp")
+
+        /** 扩展名已经说明是普通媒体文件的，不用再探。 */
+        val PLAIN_FILES = listOf(".mp4", ".mkv", ".flv", ".ts", ".avi", ".mov", ".webm", ".mpg", ".mpeg", ".wmv", ".rmvb", ".mp3", ".m4a", ".flac")
+
         const val PROTOCOL_WHITELIST =
             "async,cache,crypto,file,http,https,ijkhttphook,ijkinject,ijklivehook,ijklongurl," +
                 "ijksegment,ijktcphook,pipe,rtp,tcp,tls,udp,ijkurlhook,data,rtmp,rtsp,socks,socks5"

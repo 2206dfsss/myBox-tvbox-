@@ -14,7 +14,8 @@ import java.util.concurrent.ConcurrentHashMap
  * 1. `ads` 广告域名（[AdBlocker.isAd]）→ 否；
  * 2. 旧结构 `filter` 黑名单（页面主机**精确**命中，组内条目全部命中）→ 否；旧结构的条目按「包含或正则查找」匹配
  *    （M3 只做正则查找，但规则作者常把 `?` 当普通字符写，如 `m3u8?pt=m3u8`）；
- * 3. 新结构规则（第一个 `hosts` 命中「页面主机,页面 `url=` 参数的主机」的规则，包含或正则）：
+ * 3. 新结构规则：先用**请求地址自己**的主机找规则（FongMi `Sniffer.isVideoFormat(url)` → `getRule(uri(url))`，
+ *    规则作者多半按视频 CDN 的主机写），再用页面的主机找（第一个 `hosts` 命中「主机,`url=` 参数的主机」的规则，包含或正则）：
  *    `exclude` 命中（包含或正则查找）→ 否；`regex` 命中 → 是（m3u8 去广告正则不参与，见 [adRegex]）；
  * 4. 通用排除：地址含 `url=http`、`v=http`，或路径含 `.html` → 否；
  * 5. 通用后缀正则（FongMi `Sniffer.SNIFFER` + M3 `snifferMatch` 的通用部分；不含 `.ts`，避免把 HLS 切片当成片源）→ 是；
@@ -59,7 +60,7 @@ class Sniffer(
         val page = pageUrl?.takeIf(String::isNotBlank) ?: target
         if (isFiltered(target, page)) return false
 
-        rule(page)?.let { rule ->
+        for (rule in listOfNotNull(rule(target), rule(page)).distinct()) {
             for (exclude in rule.exclude) if (containsOrFind(target, exclude)) return false
             for (regex in rule.regex) if (!isM3u8AdRegex(regex) && containsOrFind(target, regex)) return true
         }
@@ -83,24 +84,32 @@ class Sniffer(
     /**
      * 页面要执行的点击脚本（规范 §5.7）：
      * 1. 站点 `click`（`页面URL片段;JS代码`）：页面地址**包含**片段才执行，JS 原样执行、不补 `.click()`；
-     *    没有 `;` 时整段当 JS、对所有页面执行；
-     * 2. 否则新结构规则的 `click`；
+     *    没有 `;`、或者 `;` 前面本身就是 JS（FongMi 的写法：`document.querySelector('#a').click();…`）时
+     *    整段当 JS、对所有页面执行；
+     * 2. 否则新结构规则 `click` 里写成 JS 的条目（CSS 选择器见 [clickSelectors]）；
      * 3. 再否则旧结构 `rules[].rule` 里该主机的脚本（M3 `VideoParseRuler.getHostScript`：页面地址包含 host 的第一条）。
      */
     fun clickScripts(pageUrl: String, siteClick: String? = null): List<String> {
         siteClick?.trim()?.takeIf(String::isNotEmpty)?.let { click ->
             val index = click.indexOf(';')
-            if (index < 0) return listOf(click)
+            if (index < 0 || looksLikeScript(click.substring(0, index))) return listOf(click)
             val fragment = click.substring(0, index).trim()
             val script = click.substring(index + 1).trim()
             if (script.isNotEmpty() && (fragment.isEmpty() || pageUrl.contains(fragment))) return listOf(script)
         }
-        rule(pageUrl)?.click?.takeIf { it.isNotEmpty() }?.let { return it }
+        rule(pageUrl)?.click?.filter(::looksLikeScript)?.takeIf { it.isNotEmpty() }?.let { return it }
         for ((host, scripts) in legacyScripts) {
             if (host.isNotEmpty() && host != "*" && pageUrl.contains(host) && scripts.isNotEmpty()) return listOf(scripts.first())
         }
         return legacyScripts["*"]?.take(1).orEmpty()
     }
+
+    /**
+     * 新结构规则 `click` 里的 CSS 选择器（FongMi `WebViewRules`）：页面脚本执行完后，依次在这些元素的位置上
+     * 模拟一次真实触摸——能点进跨域 iframe，也算用户手势，脚本里的 `.click()` 两样都做不到。
+     */
+    fun clickSelectors(pageUrl: String): List<String> =
+        rule(pageUrl)?.click.orEmpty().filter { it.isNotBlank() && !looksLikeScript(it) }
 
     /**
      * [url]（m3u8 地址）对应主机的 m3u8 去广告正则（M3 `VideoParseRuler.getHostsRegex` / `M3u8.isAd`）：
@@ -164,6 +173,20 @@ class Sniffer(
         private val GENERIC = Regex(
             "https?://[^\\s]{12,}\\.(?:m3u8|mp4|mkv|flv|mp3|m4a|aac|mpd)|https?://.*?video/tos[^\\s]*|rtmp:[^\\s]+",
         )
+
+        /** FongMi `ParseWebView.PLAYER`；另外认 `url=` 参数被编码过的写法。 */
+        private val PLAYER_FRAME = Regex("player.*https?(?:://|%3A%2F%2F)", RegexOption.IGNORE_CASE)
+
+        /**
+         * 这个子请求是不是播放框架（`…/player/ec.php?url=https://…`）：是的话要单独开一个网页打开它。
+         * 嵌在原页面里时，播放器常因为拿不到点击脚本、跨域或外层页面的限制而不去请求视频。
+         */
+        fun isPlayerFrame(url: String): Boolean = PLAYER_FRAME.containsMatchIn(url)
+
+        private val MEDIA_PATH = Regex("\\.(?:m3u8|mp4|mkv|flv|mp3|m4a|aac|mpd)$|video/tos", RegexOption.IGNORE_CASE)
+
+        /** 路径本身（不看 `?` 后面的参数）就是媒体文件；用来区分「视频」和「参数里带着视频地址的播放页」。 */
+        fun isMediaPath(url: String): Boolean = MEDIA_PATH.containsMatchIn(url.substringBefore('?').substringBefore('#'))
 
         /** M3 `DefaultConfig.snifferMatch` 中与站点无关的部分。 */
         private val M3_GENERIC = Regex(

@@ -53,8 +53,8 @@ class ParseResolver(
     /**
      * 交给 WebView 嗅探时依次尝试的页面地址（type 0 嗅探由 app 完成）：
      * 站点普通 `playUrl` 前缀 → `playUrl + url`；`parse:<名称>` 指向 type 0 → `parse.url + url`；
-     * 否则是 type 0 解析页（按 flag 过滤）+ 原始页面本身。[vipFlags] 是配置顶层 `flags`：
-     * 命中时解析页优先，否则原始页面优先（FongMi `isUseParse` 的取舍）。
+     * 否则是 type 0 解析页（按 flag 过滤）+ 原始页面本身：要走解析时（[usesParse]）解析页优先，否则原始页面优先。
+     * [vipFlags] 是配置顶层 `flags`。
      */
     fun sniffUrls(target: PlayTarget, parses: List<Parse>, vipFlags: List<String> = emptyList()): List<String> {
         if (!target.needsParse) return emptyList()
@@ -69,8 +69,7 @@ class ParseResolver(
             directive.isNotEmpty() -> return listOf(directive + target.url)
         }
         val pages = candidates(target.flag, parses, type = 0).map { it.url.trim() + target.url }
-        val vip = vipFlags.any { it.equals(target.flag, ignoreCase = true) }
-        return (if (vip) pages + target.url else listOf(target.url) + pages).distinct()
+        return (if (usesParse(target, vipFlags)) pages + target.url else listOf(target.url) + pages).distinct()
     }
 
     private fun candidates(flag: String, parses: List<Parse>, type: Int): List<Parse> {
@@ -91,8 +90,10 @@ class ParseResolver(
      * 自动选择时依次尝试的解析步骤（每一步交给 [execute]）：
      * 1. 站点 `playUrl` 指令：`json:<接口>` → 只有这一个 type 1；`parse:<名称>` → 只有同名解析；
      *    其它非空前缀 → 一个以前缀为地址的网页解析；
-     * 2. 否则：type 1（按 `ext.flag` 过滤，规则同 [resolve]）→ type 2 / 3 扩展 → 网页嗅探。网页嗅探里
-     *    [vipFlags] 命中 flag 时 type 0 解析页优先，否则原始页面（[ORIGINAL_PAGE]，`url` 为空）优先。
+     * 2. 要走解析（[usesParse]）：type 1（按 `ext.flag` 过滤，规则同 [resolve]）→ type 2 / 3 扩展 → type 0 解析页
+     *    → 原始页面（[ORIGINAL_PAGE]，`url` 为空）；
+     * 3. 否则站点给的就是要嗅探的网页（多半是播放框架 iframe）：先嗅探原始页面，嗅探不到再按上面的顺序兜底。
+     *    解析接口认不出这种地址，先问它们不是白等就是拿回一个播不了的地址，而真正能解的 WebView 轮不到。
      *
      * 不需要解析时返回空列表。type 4（自动）不在计划里 —— 用户在解析列表里选中它时直接 [execute] 即可。
      */
@@ -113,8 +114,7 @@ class ParseResolver(
             if (target.flag.isBlank()) typed else typed.filter { matchesFlag(it, target.flag) }.ifEmpty { typed }
         }
         val web = candidates(target.flag, parses, type = 0)
-        val vip = vipFlags.any { it.equals(target.flag, ignoreCase = true) }
-        return json + ext + if (vip) web + ORIGINAL_PAGE else listOf(ORIGINAL_PAGE) + web
+        return if (usesParse(target, vipFlags)) json + ext + web + ORIGINAL_PAGE else listOf(ORIGINAL_PAGE) + json + ext + web
     }
 
     /**
@@ -164,9 +164,11 @@ class ParseResolver(
         return lastFailure ?: ParseOutcome.Failed(null, "没有可用的解析")
     }
 
-    private fun sniffPage(parse: Parse, target: PlayTarget): SniffPage {
+    private fun sniffPage(parse: Parse, target: PlayTarget, inheritHeaders: Boolean = true): SniffPage {
         if (parse.url.isBlank()) return SniffPage(target.url, target.headers, target.click, parse.name)
-        val headers = parse.header.toHeaderMap() + ((parse.ext as? JsonObject)?.get("header").toHeaderMap())
+        // 解析没配请求头时用站点给的（FongMi `ParseJob.resolveHeaders`）；「自动」并发打开的解析页不带
+        val headers = (parse.header.toHeaderMap() + ((parse.ext as? JsonObject)?.get("header").toHeaderMap()))
+            .ifEmpty { if (inheritHeaders) target.headers else emptyMap() }
         return SniffPage(extUrl(parse) + target.url, headers, parse.click ?: target.click, parse.name)
     }
 
@@ -227,7 +229,7 @@ class ParseResolver(
         }
         val webs = candidates(target.flag, parses, type = 0)
         if (webs.isEmpty()) return ParseOutcome.Failed(god, "没有可用的解析")
-        return ParseOutcome.Sniff(webs.map { sniffPage(it, target) }, concurrent = true)
+        return ParseOutcome.Sniff(webs.map { sniffPage(it, target, inheritHeaders = false) }, concurrent = true)
     }
 
     private fun matchesFlag(parse: Parse, flag: String): Boolean {
@@ -294,6 +296,21 @@ class ParseResolver(
 
         /** 自动解析项。 */
         val GOD: Parse = Parse(name = GOD_NAME, type = 4)
+
+        /** 嗅探原网页拿不到正片的大平台：正片加密或要会员，只能走解析（TVBox `Misc.isVip`）。 */
+        private val VIP_HOSTS = listOf(
+            "v.qq.com", "iqiyi.com", "youku.com", "mgtv.com", "bilibili.com", "le.com", "pptv.com", "sohu.com", "tudou.com",
+        )
+
+        /**
+         * 要不要走配置里的解析（FongMi `Result.isUseParse`：`jx == 1`，或线路名在顶层 `flags` 里）。
+         * 另外，站点没标 `jx`、但给的就是大平台播放页时也算。
+         */
+        fun usesParse(target: PlayTarget, vipFlags: List<String>): Boolean {
+            if (target.jx || vipFlags.any { it.equals(target.flag, ignoreCase = true) }) return true
+            val host = target.url.trim().toHttpUrlOrNull()?.host ?: return false
+            return VIP_HOSTS.any { host == it || host.endsWith(".$it") }
+        }
 
         /** [plan] 里代表「直接嗅探原始页面」的步骤（type 0、url 为空）。 */
         val ORIGINAL_PAGE: Parse = Parse(name = "原始页面", type = 0)

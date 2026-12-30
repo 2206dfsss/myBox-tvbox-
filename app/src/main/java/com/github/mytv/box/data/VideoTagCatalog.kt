@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import java.io.File
 import java.net.URLDecoder
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,11 @@ const val DEFAULT_VIDEO_TAG_URL = "https://streambridge-studio-markers.vercel.ap
 
 /** 徽章图片目录：`badges/tint19n/<id>.png`，目录配置拿不到时用它按 id 直接取图。 */
 private const val DEFAULT_TAG_IMAGE_BASE = "https://streambridge-studio-markers.vercel.app/badges/tint19n/"
+
+/** 目录的源仓库，[DEFAULT_VIDEO_TAG_URL] 连不上时用。 */
+private const val MIRRORED_CATALOG_URL =
+    "https://raw.githubusercontent.com/zhiwan11/streambridge-studio-markers-v2/main/data/badges-tint3.json"
+private const val CATALOG_TIMEOUT_SEC = 20L
 
 private const val MATCH_TEXT_LIMIT = 2048
 private const val MAX_TAGS = 8
@@ -147,7 +153,8 @@ private val BUILTIN_TAGS: Map<String, Pair<String, String>> = mapOf(
 )
 
 private val BUILTIN_FILTERS: Map<String, VideoTagFilter> = BUILTIN_TAGS.mapValues { (id, v) ->
-    VideoTagFilter(id = id, name = v.second, groupId = v.first, imageURL = DEFAULT_TAG_IMAGE_BASE + id + ".png")
+    // 硬件解码不是目录里的标签，图片站没有对应的图，直接画文字
+    VideoTagFilter(id = id, name = v.second, groupId = v.first, imageURL = if (id == "hw") null else DEFAULT_TAG_IMAGE_BASE + id + ".png")
 }
 
 /** `#RRGGBB` / `#AARRGGBB` → ARGB Int；解析不了用 [fallback]。 */
@@ -358,7 +365,12 @@ class VideoTagRepository(
     context: Context,
     private val client: OkHttpClient,
     private val scope: CoroutineScope,
+    /** 一个 GitHub 地址的所有可用线路，按优先顺序。 */
+    private val mirrors: (String) -> List<String> = { listOf(it) },
 ) {
+    /** 徽章图片（后台下载、存本地）。 */
+    val images = VideoTagImages(context, client, scope, mirrors)
+
     private val dir = File(context.filesDir, "video_tags")
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -390,7 +402,7 @@ class VideoTagRepository(
             if (cached != null) publish(cached, "缓存")
             _state.value = _state.value.copy(loading = true, error = null)
 
-            val fetched = fetch(url)
+            val fetched = fetch(url) ?: if (url == DEFAULT_VIDEO_TAG_URL) fetchMirrored() else null
             if (fetched != null) {
                 writeCache(url, fetched)
                 publish(fetched, "网络")
@@ -423,9 +435,12 @@ class VideoTagRepository(
 
     private fun cacheFile(url: String) = File(dir, "${url.hashCode().toUInt().toString(16)}.json")
 
+    /** 内置地址连不上时，从源仓库的 GitHub 镜像取（同样的结构和 id，条目少一些）。 */
+    private fun fetchMirrored(): VideoTagCatalog? = mirrors(MIRRORED_CATALOG_URL).firstNotNullOfOrNull { fetch(it) }
+
     private fun fetch(url: String): VideoTagCatalog? = runCatching {
         val request = Request.Builder().url(url).header("Cache-Control", "no-cache").get().build()
-        client.newCall(request).execute().use { response ->
+        client.newCall(request).apply { timeout().timeout(CATALOG_TIMEOUT_SEC, TimeUnit.SECONDS) }.execute().use { response ->
             if (!response.isSuccessful) return@use null
             val body = response.body.string()
             if (body.isBlank()) return@use null

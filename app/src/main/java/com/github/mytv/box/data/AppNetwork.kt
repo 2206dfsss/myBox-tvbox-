@@ -67,7 +67,7 @@ class AppNetwork {
         else chain.proceed(request.newBuilder().header("User-Agent", ua).build())
     }
 
-    /** 运行日志：方法、地址（参数已脱敏）、状态码、耗时。图片请求太多，不记。 */
+    /** 运行日志：方法、地址（参数已脱敏）、状态码、耗时。图片请求太多，不记；主动取消的（划走、切集、拖进度）不是故障，也不记。 */
     val logInterceptor: Interceptor = Interceptor { chain ->
         val request = chain.request()
         val start = System.nanoTime()
@@ -80,7 +80,7 @@ class AppNetwork {
             }
             response
         } catch (e: IOException) {
-            AppLog.w("Http", "${request.method} ${request.url} 失败", e)
+            if (!chain.call().isCanceled()) AppLog.w("Http", "${request.method} ${request.url} 失败", e)
             throw e
         }
     }

@@ -65,6 +65,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -106,6 +107,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
+import com.github.mytv.box.appContainer
+import java.io.File
 import com.github.mytv.box.data.VideoTag
 import com.github.mytv.box.data.VideoTagSize
 import com.github.mytv.box.data.VideoTagStyle
@@ -332,29 +335,25 @@ fun VideoGlassButton(
 /** 图片徽章的高宽比还没读到时的占位：配置里的图基本都在 1.2–3.7 之间。 */
 private const val TAG_IMAGE_FALLBACK_RATIO = 3.2f
 
-/** 一枚视频标签：[VideoTagStyle.Badge] 画配置里的图片（取不到图就退回文字），[VideoTagStyle.Text] 画彩色文字标签。 */
+/** 一枚视频标签：[VideoTagStyle.Badge] 画徽章图片 [image]（还没下载好、取不到时画文字），[VideoTagStyle.Text] 画彩色文字标签。 */
 @Composable
-fun VideoTagChip(tag: VideoTag, style: VideoTagStyle, size: VideoTagSize, modifier: Modifier = Modifier) {
-    val imageUrl = tag.imageUrl
-    if (style == VideoTagStyle.Badge && !imageUrl.isNullOrBlank()) {
-        val painter = rememberAsyncImagePainter(imageUrl)
+fun VideoTagChip(tag: VideoTag, style: VideoTagStyle, size: VideoTagSize, modifier: Modifier = Modifier, image: File? = null) {
+    if (style == VideoTagStyle.Badge && image != null) {
+        val painter = rememberAsyncImagePainter(image)
         val state by painter.state.collectAsState()
-        when (state) {
-            is AsyncImagePainter.State.Error -> Unit // 落到下面的文字
-            else -> {
-                val intrinsic = painter.intrinsicSize
-                val ratio = if (intrinsic.height.isFinite() && intrinsic.height > 0f && intrinsic.width.isFinite() && intrinsic.width > 0f) {
-                    intrinsic.width / intrinsic.height
-                } else {
-                    TAG_IMAGE_FALLBACK_RATIO
-                }
-                Image(
-                    painter, contentDescription = tag.label,
-                    modifier = modifier.height(size.heightDp.dp).width((size.heightDp * ratio).dp),
-                    contentScale = ContentScale.Fit,
-                )
-                return
+        if (state is AsyncImagePainter.State.Success) {
+            val intrinsic = painter.intrinsicSize
+            val ratio = if (intrinsic.height.isFinite() && intrinsic.height > 0f && intrinsic.width.isFinite() && intrinsic.width > 0f) {
+                intrinsic.width / intrinsic.height
+            } else {
+                TAG_IMAGE_FALLBACK_RATIO
             }
+            Image(
+                painter, contentDescription = tag.label,
+                modifier = modifier.height(size.heightDp.dp).width((size.heightDp * ratio).dp),
+                contentScale = ContentScale.Fit,
+            )
+            return
         }
     }
     Text(
@@ -376,12 +375,15 @@ fun VideoTagRow(
     modifier: Modifier = Modifier,
 ) {
     if (tags.isEmpty()) return
+    val images = LocalContext.current.appContainer.videoTags.images
+    val files by images.files.collectAsState()
+    LaunchedEffect(tags, style) { if (style == VideoTagStyle.Badge) images.request(tags.mapNotNull { it.imageUrl }) }
     Row(
         modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        tags.forEach { VideoTagChip(it, style, size) }
+        tags.forEach { VideoTagChip(it, style, size, image = files[it.imageUrl]) }
     }
 }
 

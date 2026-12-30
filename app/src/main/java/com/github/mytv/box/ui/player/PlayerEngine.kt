@@ -8,17 +8,24 @@ import android.util.Base64
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import androidx.media3.extractor.text.SubtitleExtractor
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ForwardingRenderer
@@ -31,13 +38,19 @@ import androidx.media3.exoplayer.drm.DefaultDrmSessionManagerProvider
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.text.TextOutput
 import com.github.mytv.box.data.DecoderMode
 import com.github.mytv.box.data.PreparedSubtitle
+import com.github.mytv.box.diag.AppLog
 import com.github.mytv.box.tvbox.Drm
+import com.github.mytv.box.tvbox.sniff.StreamSignature
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
@@ -185,6 +198,43 @@ class PlayerEngine(
             playWhenReady = true
         }
 
+    /** 按什么定格式：站点给的 → 看内容 → 当成普通媒体文件。 */
+    private enum class FormatGuess { Site, Content, File }
+
+    /** 正在打开、还没播起来的内容；播起来之后就不再换格式。 */
+    private var opening: PlayableMedia? = null
+    private var guess = FormatGuess.Site
+    private var sniffing: SniffingMediaSource? = null
+
+    /** 刚才引发换格式重试的那个错误：已经在重新打开了，不往界面报。 */
+    var retried: PlaybackException? = null
+        private set
+
+    init {
+        // 在界面的监听之前注册，先判断要不要重试
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) opening = null
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val media = opening ?: return
+                guess = nextGuess(media, error) ?: return
+                retried = error
+                AppLog.w("Player", "格式不对（${error.errorCodeName}），${if (guess == FormatGuess.Content) "按内容重新判断" else "当成普通媒体文件重试"}：${media.url}")
+                start(media, player.currentPosition)
+            }
+        })
+    }
+
+    /** 认错格式时下一步怎么试；没有别的可试了返回 null。内容已经认出来的不再换。 */
+    private fun nextGuess(media: PlayableMedia, error: PlaybackException): FormatGuess? = when {
+        error.errorCode !in FORMAT_ERRORS || !isHttp(media.url) -> null
+        guess == FormatGuess.Site -> FormatGuess.Content
+        guess == FormatGuess.Content && sniffing?.kind == StreamSignature.Kind.Unknown && mimeOf(null, media.url) != null -> FormatGuess.File
+        else -> null
+    }
+
     /**
      * 打开 [media]；[keepPosition] 时从当前位置继续（换画质、加字幕）。
      *
@@ -193,8 +243,15 @@ class PlayerEngine(
      */
     fun open(media: PlayableMedia, keepPosition: Boolean = false) {
         val position = if (keepPosition) player.currentPosition else media.startPositionMs
-        val factory = mediaSourceFactory(media)
-        player.setMediaSource(factory.createMediaSource(mediaItem(media)), false)
+        opening = media
+        retried = null
+        // 站点明确给了格式、或不是 http(s) 的，按给的来；其它先看内容再定
+        guess = if (isHttp(media.url) && mimeOf(media.format, "") == null) FormatGuess.Content else FormatGuess.Site
+        start(media, position)
+    }
+
+    private fun start(media: PlayableMedia, position: Long) {
+        player.setMediaSource(mediaSource(media), false)
         if (position > 0) player.seekTo(position) else player.seekToDefaultPosition()
         player.prepare()
         player.playWhenReady = true
@@ -204,27 +261,81 @@ class PlayerEngine(
         player.release()
     }
 
-    private fun mediaSourceFactory(media: PlayableMedia): DefaultMediaSourceFactory {
+    private fun mediaSource(media: PlayableMedia): MediaSource {
+        val item = mediaItem(media)
+        val dataSource = dataSourceFactory(media)
+        sniffing = null
+        return when (guess) {
+            FormatGuess.Site -> mediaSource(media, item, dataSource)
+            FormatGuess.File -> mediaSource(media, item.buildUpon().setMimeType(MimeTypes.VIDEO_UNKNOWN).build(), dataSource)
+            FormatGuess.Content -> SniffingMediaSource(item, dataSource, hint = mimeOf(null, media.url)) { resolved, source ->
+                mediaSource(media, resolved, source)
+            }.also { sniffing = it }
+        }
+    }
+
+    /** 格式已定（[item] 的 MIME 和地址），建对应的 MediaSource。 */
+    private fun mediaSource(media: PlayableMedia, item: MediaItem, dataSource: DataSource.Factory): MediaSource {
+        val local = requireNotNull(item.localConfiguration)
+        if (Util.inferContentTypeForUriAndMimeType(local.uri, local.mimeType) != C.CONTENT_TYPE_HLS) {
+            return mediaSourceFactory(media, dataSource).createMediaSource(item)
+        }
+        // 默认工厂造的 HLS 源会照列表里的 CODECS 直接定音视频轨；很多列表只写了视频编码（CODECS="avc1.640028,"），
+        // 结果有画面没声音。关掉这个捷径，解析时也不按 CODECS 丢声音，轨道以切片里的实际内容为准
+        val hls = HlsMediaSource.Factory(dataSource)
+            .setExtractorFactory(ContentTracksHlsExtractorFactory())
+            .setAllowChunklessPreparation(false)
+            .setDrmSessionManagerProvider(drmProvider(media))
+            .createMediaSource(item)
+        return withSubtitles(hls, local.subtitleConfigurations, dataSource)
+    }
+
+    /** 并入外挂字幕。默认工厂自己会做，但改不了它造的 HLS 源，所以 HLS 在这里照它的做法并。 */
+    private fun withSubtitles(video: MediaSource, subtitles: List<MediaItem.SubtitleConfiguration>, dataSource: DataSource.Factory): MediaSource {
+        val parsers = DefaultSubtitleParserFactory()
+        val sources = subtitles.mapNotNull { s ->
+            val format = Format.Builder()
+                .setSampleMimeType(s.mimeType)
+                .setLanguage(s.language)
+                .setSelectionFlags(s.selectionFlags)
+                .setRoleFlags(s.roleFlags)
+                .setLabel(s.label)
+                .setId(s.id)
+                .build()
+            if (!parsers.supportsFormat(format)) return@mapNotNull null
+            ProgressiveMediaSource.Factory(dataSource, ExtractorsFactory { arrayOf(SubtitleExtractor(parsers.create(format), format)) })
+                .createMediaSource(MediaItem.fromUri(s.uri))
+        }
+        return if (sources.isEmpty()) video else MergingMediaSource(video, *sources.toTypedArray())
+    }
+
+    private fun httpFactory(media: PlayableMedia): OkHttpDataSource.Factory {
         val headers = LinkedHashMap(media.headers)
         val ua = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.also { headers.remove(it.key) }?.value
-        val http = OkHttpDataSource.Factory(client)
+        return OkHttpDataSource.Factory(client)
             .setDefaultRequestProperties(headers)
             .setTransferListener(traffic)
             .apply { if (ua != null) setUserAgent(ua) }
-        val dataSource = DefaultDataSource.Factory(context, http)
+    }
+
+    private fun dataSourceFactory(media: PlayableMedia): DataSource.Factory =
+        DefaultDataSource.Factory(context, DisguiseStrippingDataSource.Factory(httpFactory(media)))
+
+    private fun mediaSourceFactory(media: PlayableMedia, dataSource: DataSource.Factory): DefaultMediaSourceFactory {
         // TS 没有容器级时长，media3 靠读文件头尾的 PCR 算，默认只在结尾 112800 字节里找；
         // 4K 码率下几十毫秒的 PCR 间隔就超过这个窗口，找不到就没有总时长、也拖不了进度
         val extractors = DefaultExtractorsFactory().setTsExtractorTimestampSearchBytes(TS_DURATION_SEARCH_BYTES)
-        val factory = DefaultMediaSourceFactory(dataSource, extractors)
-        localClearKey(media.drm)?.let { license ->
-            val provider = DrmSessionManagerProvider {
-                DefaultDrmSessionManager.Builder()
-                    .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
-                    .build(LocalMediaDrmCallback(license))
-            }
-            factory.setDrmSessionManagerProvider(provider)
-        } ?: factory.setDrmSessionManagerProvider(DefaultDrmSessionManagerProvider().apply { setDrmHttpDataSourceFactory(http) })
-        return factory
+        return DefaultMediaSourceFactory(dataSource, extractors).apply { setDrmSessionManagerProvider(drmProvider(media)) }
+    }
+
+    private fun drmProvider(media: PlayableMedia): DrmSessionManagerProvider {
+        val license = localClearKey(media.drm)
+            ?: return DefaultDrmSessionManagerProvider().apply { setDrmHttpDataSourceFactory(httpFactory(media)) }
+        return DrmSessionManagerProvider {
+            DefaultDrmSessionManager.Builder()
+                .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                .build(LocalMediaDrmCallback(license))
+        }
     }
 
     private fun mediaItem(media: PlayableMedia): MediaItem {
@@ -289,6 +400,14 @@ class PlayerEngine(
 
         /** 找 TS 首尾 PCR 的窗口（4 MiB）：按 100 ms 一个 PCR 算，够到约 335 Mbps 的片子。 */
         private const val TS_DURATION_SEARCH_BYTES = 4 shl 20
+
+        /** 打开方式不对（而不是网络、解码的问题）时 Media3 报的错。 */
+        private val FORMAT_ERRORS = setOf(
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+        )
+
+        private fun isHttp(url: String) = url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 
         /** 格式提示（`format` 或地址特征）→ Media3 MIME；认不出返回 null 交给 Media3 自己推断。 */
         fun mimeOf(format: String?, url: String): String? {

@@ -71,7 +71,7 @@ fun rememberPlayerEngine(container: AppContainer, options: EngineOptions): Playe
 @Composable
 fun rememberFsPlayerEngine(container: AppContainer, options: EngineOptions): FsPlayerEngine {
     val context = LocalContext.current.applicationContext
-    val engine = remember(options) { FsPlayerEngine(context, container.components, container.mediaHttp.client(), options.decoder) }
+    val engine = remember(options) { FsPlayerEngine(context, container.components, container.mediaHttp.client(), container.undisguise, options.decoder) }
     DisposableEffect(engine) { onDispose { engine.release() } }
     return engine
 }

@@ -86,6 +86,13 @@ sealed interface PlayerPhase {
         val pageIndex: Int = 0,
         val steps: List<ParseStepUi> = emptyList(),
         val siteClick: String? = null,
+        /** 「网页嗅探」是 [steps] 的第几步：先嗅探时后面还排着解析接口。 */
+        val stepIndex: Int = steps.lastIndex,
+        /** 所有页面都嗅探不到时接着试的解析。 */
+        val fallback: List<Parse> = emptyList(),
+        val startMs: Long = 0,
+        /** 站点爬虫自己的视频判定（见 [PlayResolver.videoCheck]）。 */
+        val videoCheck: ((String) -> Boolean?)? = null,
     ) : PlayerPhase
 
     /** 磁力 / 种子 / 迅雷链接：拿种子信息、选文件、边下边播（S11「磁力与迅雷」）。 */
@@ -340,17 +347,58 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
         }
         val chosen = _ui.value.chosenParse?.let { name -> _ui.value.parses.firstOrNull { it.name == name } }
         val plan = if (chosen != null) listOf(chosen) else c.playResolver.plan(target)
+        val done = listOf(siteStep.finish(StepStatus.Done, reason))
+        // 站点给的就是要嗅探的网页（播放框架 iframe）：直接打开它，嗅探不到再问解析接口
+        val first = plan.takeWhile { it.type == 0 }
+        if (first.isNotEmpty() && first.size < plan.size) {
+            val pages = pagesOf(first, target)
+            if (pages.isNotEmpty()) {
+                val rest = plan.drop(first.size)
+                val check = videoCheck()
+                val sniffStep = ParseStepUi(
+                    "网页嗅探", "站点给的是网页，在后台打开它找视频，最多 20 秒",
+                    status = StepStatus.Running, startedAt = now(), url = pages.first().url,
+                )
+                val steps = done + sniffStep + planSteps(rest, target)
+                _ui.update {
+                    it.copy(
+                        phase = PlayerPhase.NeedsSniff(
+                            target, pages, steps = steps, siteClick = siteClick(target), stepIndex = done.size,
+                            fallback = rest, startMs = start, videoCheck = check,
+                        ),
+                    )
+                }
+                return
+            }
+        }
+        runPlan(target, start, plan, done)
+    }
+
+    private suspend fun videoCheck(): ((String) -> Boolean?)? =
+        (route as? VodPlayerRoute)?.let { c.playResolver.videoCheck(it.siteKey) }
+
+    /** 每个网页解析（type 0）对应一个要打开的页面；原始页面用站点给的地址。 */
+    private suspend fun pagesOf(parses: List<Parse>, target: PlayTarget): List<SniffPage> =
+        parses.filter { it.type == 0 }
+            .flatMap { (c.playResolver.execute(it, target) as? ParseOutcome.Sniff)?.pages.orEmpty() }
+            .distinctBy { it.url }
+
+    /** 解析清单里还没开始的几行：接口各一行，网页解析合成一步「网页嗅探」放在最后（设计稿：最后的办法，最多 20 秒）。 */
+    private fun planSteps(plan: List<Parse>, target: PlayTarget): List<ParseStepUi> {
         val webCount = plan.count { it.type == 0 }
-        // 网页解析合成一步「网页嗅探」放在最后（设计稿：最后的办法，最多 20 秒）
+        return plan.filter { it.type != 0 }.map { ParseStepUi(it.name, stepDetail(it), url = c.playResolver.requestUrl(it, target)) } +
+            if (webCount > 0) listOf(ParseStepUi("网页嗅探", "最后的办法，${webCount} 个页面，每页最多 20 秒")) else emptyList()
+    }
+
+    /** 先依次问解析接口，都没有结果再把网页解析交给嗅探。[done] 是已经走完的步骤。 */
+    private suspend fun runPlan(target: PlayTarget, start: Long, plan: List<Parse>, done: List<ParseStepUi>) {
+        val webCount = plan.count { it.type == 0 }
         val apiSteps = plan.filter { it.type != 0 }
-        val steps = ArrayList<ParseStepUi>()
-        steps += siteStep.finish(StepStatus.Done, reason)
-        apiSteps.forEach { steps += ParseStepUi(it.name, stepDetail(it), url = c.playResolver.requestUrl(it, target)) }
-        if (webCount > 0) steps += ParseStepUi("网页嗅探", "最后的办法，${webCount} 个页面，每页最多 20 秒")
+        val steps = ArrayList(done + planSteps(plan, target))
         val sniffPages = ArrayList<SniffPage>()
         var concurrent = false
         for ((i, parse) in apiSteps.withIndex()) {
-            val stepIndex = i + 1
+            val stepIndex = done.size + i
             steps[stepIndex] = steps[stepIndex].copy(status = StepStatus.Running, startedAt = now())
             _ui.update { it.copy(phase = PlayerPhase.Resolving(steps.toList(), stepIndex)) }
             val began = now()
@@ -394,10 +442,7 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
             }
             _ui.update { it.copy(phase = PlayerPhase.Resolving(steps.toList(), stepIndex)) }
         }
-        // 网页解析步骤：每个 type 0 解析生成一个页面（原始页面用站点给的地址）
-        for (parse in plan.filter { it.type == 0 }) {
-            (c.playResolver.execute(parse, target) as? ParseOutcome.Sniff)?.let { sniffPages += it.pages }
-        }
+        sniffPages += pagesOf(plan, target)
         val pages = sniffPages.distinctBy { it.url }
         if (pages.isEmpty()) {
             fail("没拿到播放地址", steps = steps, detailMessage = "${apiSteps.size} 个解析接口都失败了。多半是这条线路的源站失效，不是你的网络问题。")
@@ -409,7 +454,8 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
             status = StepStatus.Running, startedAt = now(),
             url = pages.firstOrNull()?.url.orEmpty(),
         )
-        _ui.update { it.copy(phase = PlayerPhase.NeedsSniff(target, pages, concurrent, 0, steps.toList(), siteClick(target))) }
+        val check = videoCheck()
+        _ui.update { it.copy(phase = PlayerPhase.NeedsSniff(target, pages, concurrent, 0, steps.toList(), siteClick(target), videoCheck = check)) }
     }
 
     private fun siteClick(target: PlayTarget): String? {
@@ -437,7 +483,7 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
     fun skipStep() {
         currentStep?.cancel(CancellationException("用户跳过"))
         val phase = _ui.value.phase as? PlayerPhase.NeedsSniff ?: return
-        onSniffPageFailed(phase.pageIndex, "已跳过")
+        onSniffPageFailed(phase.pageIndex, SKIPPED)
     }
 
     /** 嗅探器：第 [index] 个页面失败（超时 / 跳过），换下一个；都失败了就整体失败。 */
@@ -449,7 +495,15 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
             return
         }
         val steps = phase.steps.toMutableList()
-        if (steps.isNotEmpty()) steps[steps.lastIndex] = steps.last().finish(StepStatus.Failed, "20 秒内没有视频请求", now() - steps.last().startedAt)
+        steps.getOrNull(phase.stepIndex)?.let { step ->
+            val skipped = reason == SKIPPED
+            steps[phase.stepIndex] = step.finish(if (skipped) StepStatus.Skipped else StepStatus.Failed, reason, now() - step.startedAt)
+        }
+        if (phase.fallback.isNotEmpty()) {
+            loadJob?.cancel()
+            loadJob = viewModelScope.launch { runPlan(phase.target, phase.startMs, phase.fallback, steps.take(phase.stepIndex + 1)) }
+            return
+        }
         fail("没拿到播放地址", steps = steps, detailMessage = "解析接口和网页嗅探都失败了。多半是这条线路的源站失效，不是你的网络问题。")
     }
 
@@ -557,6 +611,8 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
     private suspend fun resolveForPrefetch(target: PlayTarget): PlayTarget? {
         val chosen = _ui.value.chosenParse?.let { name -> _ui.value.parses.firstOrNull { it.name == name } }
         val plan = if (chosen != null) listOf(chosen) else c.playResolver.plan(target)
+        // 站点给的是要嗅探的网页：解析接口认不出，问了只会预存一个播不了的地址
+        if (plan.firstOrNull()?.type == 0) return null
         val apiSteps = plan.filter { it.type != 0 }
         if (apiSteps.isEmpty()) return null
         for (parse in apiSteps) {
@@ -1221,6 +1277,8 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
     }
 
     companion object {
+        private const val SKIPPED = "已跳过"
+
         /** 单个解析接口最多等多久（超时即跳到下一个）。 */
         const val STEP_TIMEOUT_MS = 10_000L
         const val GOD_TIMEOUT_MS = 20_000L

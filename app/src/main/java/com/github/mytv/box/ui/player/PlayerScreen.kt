@@ -1122,14 +1122,14 @@ private fun PlayerContent(
                     modifier = m.background(Color.Black),
                 )
                 is PlayerPhase.NeedsSniff -> ParseProgressView(
-                    p.steps, p.steps.lastIndex, sniffing = true, onCancel = back, onSkip = vm::skipStep,
+                    p.steps, p.stepIndex, sniffing = true, onCancel = back, onSkip = vm::skipStep,
                     onSwitchLine = if (hasLines) ({ panel = PlayerPanel.Lines }) else null,
                     onSwitchSource = if (route is VodPlayerRoute) ({ openChangeSource() }) else null,
                     modifier = m.background(Color.Black),
                     sniffer = { sm ->
                         WebSniffer(
                             p.pages, p.pageIndex, p.concurrent, sniffer, p.siteClick,
-                            onHit = vm::onSniffed, onPageFailed = vm::onSniffPageFailed, modifier = sm,
+                            onHit = vm::onSniffed, onPageFailed = vm::onSniffPageFailed, modifier = sm, videoCheck = p.videoCheck,
                         )
                     },
                 )

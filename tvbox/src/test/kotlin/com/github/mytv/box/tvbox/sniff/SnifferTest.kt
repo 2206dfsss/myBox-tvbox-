@@ -39,7 +39,7 @@ class SnifferTest {
         val sniffer = Sniffer(
             listOf(
                 SniffRule(name = "抖音嗅探", hosts = listOf("douyin.com"), regex = listOf("is_play_url="), exclude = listOf("/ad/"), script = listOf("s1")),
-                SniffRule(name = "第二条", hosts = listOf("douyin.com", "v.qq.com"), regex = listOf("never"), click = listOf("c2")),
+                SniffRule(name = "第二条", hosts = listOf("douyin.com", "v.qq.com"), regex = listOf("never"), click = listOf(".play-btn", "document.body.click()")),
                 SniffRule(name = "正则主机", hosts = listOf(".*\\.mgtv\\.com.*"), regex = listOf("pm=\\d+"), exclude = listOf("\\.mp4\\?ad=")),
             ),
         )
@@ -50,7 +50,10 @@ class SnifferTest {
         assertEquals(listOf("s1"), sniffer.pageScripts(page))
         // 解析页 `url=` 参数里的主机也参与匹配
         assertEquals("第二条", sniffer.rule("https://jx.example.com/?url=https://v.qq.com/x/1.html")?.name)
-        assertEquals(listOf("c2"), sniffer.clickScripts("https://jx.example.com/?url=https://v.qq.com/x/1.html"))
+        assertEquals(listOf("document.body.click()"), sniffer.clickScripts("https://jx.example.com/?url=https://v.qq.com/x/1.html"))
+        // 不是 JS 的条目是 CSS 选择器，要在元素位置上真实触摸
+        assertEquals(listOf(".play-btn"), sniffer.clickSelectors("https://jx.example.com/?url=https://v.qq.com/x/1.html"))
+        assertEquals(emptyList<String>(), sniffer.clickSelectors("https://nobody.example.com/"))
         // 正则 host / exclude
         val mg = "https://www.mgtv.com/b/1.html"
         assertTrue(sniffer.isMedia("https://pcvideo.example.com/x?pm=123", mg))
@@ -95,17 +98,47 @@ class SnifferTest {
 
     @Test
     fun clickScripts_siteClickFragmentRuleAsIs() {
-        val sniffer = Sniffer(listOf(SniffRule(hosts = listOf("a.com"), click = listOf("rule-click"))))
+        val sniffer = Sniffer(listOf(SniffRule(hosts = listOf("a.com"), click = listOf("window.play()"))))
         // 片段命中 → 原样执行，不补 .click()
         assertEquals(
             listOf("document.querySelector('#btn').click()"),
             sniffer.clickScripts("https://a.com/play/1", "a.com/play;document.querySelector('#btn').click()"),
         )
         // 片段不中 → 回退到规则
-        assertEquals(listOf("rule-click"), sniffer.clickScripts("https://a.com/other", "a.com/play;js()"))
+        assertEquals(listOf("window.play()"), sniffer.clickScripts("https://a.com/other", "a.com/play;js()"))
         // 没有 `;` → 整段当脚本
         assertEquals(listOf("js()"), sniffer.clickScripts("https://b.com/", "js()"))
+        // FongMi 写法：整段 JS 里本来就有分号，不能把前半段当成页面片段
+        val script = "document.querySelector('#playleft iframe').contentWindow.document.querySelector('.dplayer-play-icon').click();"
+        assertEquals(listOf(script), sniffer.clickScripts("https://b.com/", script))
         assertEquals(emptyList<String>(), sniffer.clickScripts("https://b.com/"))
+    }
+
+    /** FongMi `getRule(uri(url))`：规则按视频地址自己的主机写时也要生效，不只看页面主机。 */
+    @Test
+    fun modernRule_matchesRequestHostToo() {
+        val sniffer = Sniffer(
+            listOf(
+                SniffRule(name = "伪装列表", hosts = listOf("cdn.disguise.com"), regex = listOf("/hls/.*\\.png"), exclude = listOf("/cover/")),
+                SniffRule(name = "播放页", hosts = listOf("jx.example.com"), exclude = listOf("/trailer/")),
+            ),
+        )
+        val page = "https://jx.example.com/player/ec.php"
+        assertTrue(sniffer.isMedia("https://cdn.disguise.com/hls/abc.png", page))
+        assertFalse(sniffer.isMedia("https://cdn.disguise.com/cover/hls/abc.png", page))
+        assertFalse(sniffer.isMedia("https://other.com/hls/abcdefghijkl.png", page))
+        // 页面的规则照样参与
+        assertFalse(sniffer.isMedia("https://cdn.disguise.com/trailer/index.m3u8", page))
+    }
+
+    @Test
+    fun playerFramesAndMediaPaths() {
+        assertTrue(Sniffer.isPlayerFrame("https://danmu.example.top/player/ec.php?code=pai&if=1&url=https://play.example.com/1/index.m3u8&name=x"))
+        assertTrue(Sniffer.isPlayerFrame("https://a.com/static/player/index.html?u=https%3A%2F%2Fcdn%2Fa.m3u8"))
+        assertFalse(Sniffer.isPlayerFrame("https://a.com/static/player/dplayer.min.js"))
+        assertFalse(Sniffer.isPlayerFrame("https://a.com/?url=https://cdn/a.m3u8"))
+        assertTrue(Sniffer.isMediaPath("https://cdn/a/index.m3u8?sign=1"))
+        assertFalse(Sniffer.isMediaPath("https://a.com/play.php?vid=https://cdn/a/index.m3u8"))
     }
 
     @Test
