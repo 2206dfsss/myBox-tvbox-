@@ -48,7 +48,8 @@ class HlsCleanerTest {
         val marked = cleaned(PlaylistBuilder.withHeadAd(marked = true), 0, 1)!!
         assertFalse(marked.lines.contains("#EXT-X-DISCONTINUITY"))
         assertEquals(
-            listOf("#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:10", "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:VOD", "#EXTINF:9.6,"),
+            // 片头删掉两片：MEDIA-SEQUENCE 加上 2，后面分片的序号（按序号算的解密向量）不变
+            listOf("#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:10", "#EXT-X-MEDIA-SEQUENCE:2", "#EXT-X-PLAYLIST-TYPE:VOD", "#EXTINF:9.6,"),
             marked.lines.take(6),
         )
         val tail = cleaned(PlaylistBuilder.withTailAd(), 30, 31)!!
@@ -64,13 +65,13 @@ class HlsCleanerTest {
         // 删掉的那组声明了新密钥，下一段自己没重新声明：补回当前生效的那一行
         val carried = cleaned(base + "#EXT-X-DISCONTINUITY\n#EXTINF:4,\nc2.ts\n#EXT-X-ENDLIST\n", 2)!!
         assertEquals(listOf("#EXT-X-DISCONTINUITY", "#EXT-X-KEY:METHOD=NONE", "#EXTINF:4,"), carried.segments[2].leading)
-        // 下一段自己声明了：用它自己的，不补
+        // 下一段自己声明了：用它自己的，不补；但序号挪了一位，没写的 IV 要写成明码
         val own = cleaned(base + "#EXT-X-DISCONTINUITY\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\"\n#EXTINF:4,\nc2.ts\n#EXT-X-ENDLIST\n", 2)!!
-        assertEquals(listOf("#EXT-X-DISCONTINUITY", "#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\"", "#EXTINF:4,"), own.segments[2].leading)
-        // 被删的那组没声明密钥：什么都不补
+        assertEquals(listOf("#EXT-X-DISCONTINUITY", "#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\",IV=0x${"0".repeat(31)}3", "#EXTINF:4,"), own.segments[2].leading)
+        // 被删的那组没声明密钥：不补别的密钥；但它前面删过片，序号挪了位，沿用的密钥没写 IV 时要把这一片的 IV 写成明码
         val untouched = cleaned("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\"\n#EXTINF:4,\nc0.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:5,\nad.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:4,\nc2.ts\n#EXT-X-ENDLIST\n", 1)!!
         assertEquals(listOf("#EXTM3U", "#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\""), untouched.header)
-        assertEquals(listOf("#EXT-X-DISCONTINUITY", "#EXTINF:4,"), untouched.segments[1].leading)
+        assertEquals(listOf("#EXT-X-DISCONTINUITY", "#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\",IV=0x00000000000000000000000000000002", "#EXTINF:4,"), untouched.segments[1].leading)
         // 初始化段同理
         val map = cleaned(
             "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\n1.m4s\n" +
@@ -93,8 +94,8 @@ class HlsCleanerTest {
                 "#EXT-X-DISCONTINUITY\n#EXTINF:4,\nc.ts\n#EXT-X-ENDLIST\n",
             0, 1,
         )!!
-        // 补回来的那一行排在列表头末尾，对播放器是一回事
-        assertEquals(listOf("#EXTM3U", "#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\"", "#EXT-X-KEY:METHOD=NONE"), headKey.header)
+        // 补回来的那一行排在列表头末尾，对播放器是一回事；片头删了两片，MEDIA-SEQUENCE 跟着加 2
+        assertEquals(listOf("#EXTM3U", "#EXT-X-MEDIA-SEQUENCE:2", "#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\"", "#EXT-X-KEY:METHOD=NONE"), headKey.header)
         assertEquals(listOf("#EXTINF:4,"), headKey.segments[0].leading)
         // 片头的广告换成别的初始化段和密钥、正片自己一个都没有：密钥和初始化段补在正片前面，但最前面不补标记
         val first = cleaned(
@@ -102,8 +103,48 @@ class HlsCleanerTest {
                 "#EXTINF:4,\n2.m4s\n#EXT-X-ENDLIST\n",
             0,
         )!!
-        assertEquals(listOf("#EXTM3U", "#EXT-X-MAP:URI=\"init.mp4\"", "#EXT-X-KEY:METHOD=NONE", "#EXT-X-MAP:URI=\"ad-init.mp4\""), first.header)
+        assertEquals(listOf("#EXTM3U", "#EXT-X-MEDIA-SEQUENCE:1", "#EXT-X-MAP:URI=\"init.mp4\"", "#EXT-X-KEY:METHOD=NONE", "#EXT-X-MAP:URI=\"ad-init.mp4\""), first.header)
         assertEquals(listOf("#EXTINF:4,"), first.segments[0].leading)
+    }
+
+    @Test
+    fun encryptedListsKeepTheirKeysWorking() {
+        val base = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:5\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\"\n"
+        val key = "#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\""
+        val iv = { n: Int -> "IV=0x" + "0".repeat(32 - n.toString().length) + n }
+        // 片头广告删掉：MEDIA-SEQUENCE 加上删掉的片数，后面分片的序号（也就是按序号算的 IV）不变
+        val headText = "#EXTINF:5,\nad1.ts\n#EXTINF:5,\nad2.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:9.6,\nc1.ts\n#EXTINF:9.6,\nc2.ts\n#EXT-X-ENDLIST\n"
+        val head = cleaned(base + headText, 0, 1)!!
+        assertEquals(listOf("#EXTM3U", "#EXT-X-MEDIA-SEQUENCE:7", "#EXT-X-PLAYLIST-TYPE:VOD", key), head.header)
+        assertEquals(listOf("#EXTINF:9.6,"), head.segments[0].leading)
+        assertEquals(listOf("#EXTINF:9.6,"), head.segments[1].leading)
+        // 没写 MEDIA-SEQUENCE 的从 0 起算，补一行
+        val noSeq = cleaned(base.replace("#EXT-X-MEDIA-SEQUENCE:5\n", "") + headText, 0, 1)!!
+        assertEquals(listOf("#EXTM3U", "#EXT-X-MEDIA-SEQUENCE:2"), noSeq.header.take(2))
+        assertEquals(listOf("#EXTINF:9.6,"), noSeq.segments[0].leading)
+        // 片中删掉：后面的片序号挪了位，没写 IV 的密钥要给后面的每一片写上明码；前面的片和列表头不动
+        val midText = "#EXTINF:4,\nc0.ts\n#EXTINF:4,\nc1.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:5,\nad.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:4,\nc2.ts\n#EXTINF:4,\nc3.ts\n#EXT-X-ENDLIST\n"
+        val mid = cleaned(base + midText, 2)!!
+        assertEquals(listOf("#EXTINF:4,"), mid.segments[0].leading)
+        assertEquals(listOf("#EXTINF:4,"), mid.segments[1].leading)
+        assertEquals(listOf("#EXT-X-DISCONTINUITY", "$key,${iv(8)}", "#EXTINF:4,"), mid.segments[2].leading)
+        assertEquals(listOf("$key,${iv(9)}", "#EXTINF:4,"), mid.segments[3].leading)
+        assertEquals(base.trim('\n'), mid.lines.take(4).joinToString("\n"))
+        assertEquals(4, mid.segments.size)
+        // 密钥自己写了 IV：和序号无关，原样
+        val explicit = cleaned(base.replace("k.key\"", "k.key\",IV=0x1") + midText, 2)!!
+        assertEquals(listOf("#EXT-X-DISCONTINUITY", "#EXTINF:4,"), explicit.segments[2].leading)
+        assertEquals(listOf("#EXTINF:4,"), explicit.segments[3].leading)
+        // 广告换了密钥（没写 IV）：正片沿用新密钥，每一片带自己的 IV；接缝处补回不连续标记
+        val rotated = cleaned(
+            base + "#EXTINF:4,\nc0.ts\n#EXT-X-DISCONTINUITY\n#EXT-X-KEY:METHOD=AES-128,URI=\"k2.key\"\n#EXTINF:5,\nad.ts\n#EXTINF:4,\nc2.ts\n#EXTINF:4,\nc3.ts\n#EXT-X-ENDLIST\n",
+            1,
+        )!!
+        assertEquals(listOf("#EXTINF:4,"), rotated.segments[0].leading)
+        assertEquals(listOf("#EXT-X-DISCONTINUITY", "#EXT-X-KEY:METHOD=AES-128,URI=\"k2.key\",${iv(7)}", "#EXTINF:4,"), rotated.segments[1].leading)
+        assertEquals(listOf("#EXT-X-KEY:METHOD=AES-128,URI=\"k2.key\",${iv(8)}", "#EXTINF:4,"), rotated.segments[2].leading)
+        // 不加密的列表不会凭空多出密钥行
+        assertFalse(cleaned(PlaylistBuilder.withMidAd(), 20, 21, 22)!!.text.contains("#EXT-X-KEY"))
     }
 
     @Test
