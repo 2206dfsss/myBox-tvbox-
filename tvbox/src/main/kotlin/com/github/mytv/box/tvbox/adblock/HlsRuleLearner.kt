@@ -10,6 +10,8 @@ sealed interface Learning {
     data class Failed(val reason: Reason) : Learning
 
     enum class Reason {
+        /** 拿不到这一集的列表（不是 HLS，或者取不回来），没有东西可以归纳。 */
+        NoPlaylist,
         /** 标的位置不在列表的分片里（比如播的已经不是这份列表）。 */
         Outside,
         /** 标下的这一段占了全片的三分之一以上：正片是连着的一整段，从里面标一处等于把正片都标上了。 */
@@ -38,9 +40,33 @@ object HlsRuleLearner {
     /** 标到列表结尾之后这么远，算不在列表里。 */
     private const val EDGE_SEC = 5.0
 
+    /** 手按总有点误差：两头只擦到这么一点的分片不算（广告开始后才按「开始」，播回正片了才按「结束」）。 */
+    private const val SLIGHT_SEC = 1.5
+
+    /**
+     * 用户标的那一段落在哪几片上（两头只擦到一点点的分片不算），时间取这几片在列表里的起止。
+     * 不在列表的分片里时（播的已经不是这份列表）返回 null。
+     */
+    fun markedRange(playlist: HlsPlaylist, startSec: Double, endSec: Double): AdBlock? {
+        val r = marked(playlist, startSec, endSec) ?: return null
+        return AdBlock(playlist.segments[r.first].startSec, playlist.segments[r.last].endSec, r.first, r.last, emptySet())
+    }
+
+    private fun marked(playlist: HlsPlaylist, startSec: Double, endSec: Double): IntRange? {
+        if (maxOf(startSec, endSec) > playlist.totalSec + EDGE_SEC) return null
+        val range = playlist.segmentRange(startSec, endSec) ?: return null
+        val segments = playlist.segments
+        var a = range.first
+        var b = range.last
+        // 只擦到一点点：不到 1.5 秒，也不到这一片的四分之一
+        fun slight(fromSec: Double, untilSec: Double, i: Int) = (untilSec - fromSec) < minOf(SLIGHT_SEC, segments[i].durationSec / 4)
+        if (b > a && slight(segments[b].startSec, endSec, b)) b--
+        if (a < b && slight(startSec, segments[a].endSec, a)) a++
+        return a..b
+    }
+
     fun learn(playlist: HlsPlaylist, startSec: Double, endSec: Double, template: HlsAdRule): Learning {
-        if (maxOf(startSec, endSec) > playlist.totalSec + EDGE_SEC) return Learning.Failed(Learning.Reason.Outside)
-        val range = playlist.segmentRange(startSec, endSec) ?: return Learning.Failed(Learning.Reason.Outside)
+        val range = marked(playlist, startSec, endSec) ?: return Learning.Failed(Learning.Reason.Outside)
         val blocks = playlist.blocks()
         val first = blocks.firstOrNull { range.first in it.first..it.last } ?: return Learning.Failed(Learning.Reason.Outside)
         val last = blocks.firstOrNull { range.last in it.first..it.last } ?: return Learning.Failed(Learning.Reason.Outside)

@@ -140,6 +140,29 @@ class HlsRuleLearnerTest {
     }
 
     @Test
+    fun edgesOnlyBrushedByAMarkAreTrimmed() {
+        // 片中广告在 192–207 秒（序号 20–22）。手按总有点误差：两头只擦到一点点的分片不算
+        val playlist = HlsPlaylistParser.parse(PlaylistBuilder.withMidAd(), PlaylistBuilder.URL)!!
+        fun range(startSec: Double, endSec: Double) = HlsRuleLearner.markedRange(playlist, startSec, endSec)?.let { it.firstIndex..it.lastIndex }
+        // 广告开始前 1 秒就按了「开始」
+        assertEquals(20..22, range(191.0, 207.0))
+        // 广告结束 1.4 秒后才按「结束」
+        assertEquals(20..22, range(192.0, 208.4))
+        // 整片都标进去了
+        assertEquals(20..22, range(193.0, 206.0))
+        // 擦到得多的（1.5 秒以上）算进去
+        assertEquals(19..22, range(190.4, 207.0))
+        assertEquals(20..23, range(192.0, 209.0))
+        // 标的 5 秒跨过广告的开始：两头各擦掉一点，正好是第一片广告
+        assertEquals(20..20, range(191.0, 196.0))
+        // 时间取这几片在列表里的起止
+        assertEquals(96_000L until 105_600L, HlsRuleLearner.markedRange(playlist, 100.0, 105.0)!!.rangeMs)
+        assertNull(HlsRuleLearner.markedRange(playlist, 5000.0, 5010.0))
+        // 按早了、按晚了，归纳出来的规则一样
+        assertEquals(learned(PlaylistBuilder.withMidAd(), 193.0, 206.0).rule, learned(PlaylistBuilder.withMidAd(), 191.0, 208.4).rule)
+    }
+
+    @Test
     fun aLongMarkRaisesTheRulesOwnCap() {
         // 片尾 12 片 15 秒 = 180 秒的广告：默认一集最多去 90 秒，这条规则不上调上限就一次都生效不了
         val longTail = PlaylistBuilder().header("#EXTM3U", "#EXT-X-PLAYLIST-TYPE:VOD")
