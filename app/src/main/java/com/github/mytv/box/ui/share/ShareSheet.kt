@@ -104,9 +104,9 @@ fun ShareSheet(
     val resumed by lifecycle.currentStateAsState()
     LaunchedEffect(item, resumed) {
         if (resumed != Lifecycle.State.RESUMED) return@LaunchedEffect
-        // 只有「原文件缺读取授权」的本机文件需要在回到前台时重看：用户刚去系统设置打开了「所有文件访问」
+        // 第一次进来（还在看）都看；之后回到前台只有「原文件缺读取授权」的本机文件需要重看：用户刚去系统设置打开了「所有文件访问」
         val current = state
-        if (item !is Incoming.File || current is SheetState.Ready && !current.inspection.needsAccess) return@LaunchedEffect
+        if (current !is SheetState.Inspecting && (item !is Incoming.File || current is SheetState.Ready && !current.inspection.needsAccess)) return@LaunchedEffect
         state = runCatching { SheetState.Ready(inspector.inspect(item)) }
             .getOrElse { SheetState.Failed(it.message ?: "读不了这个内容") }
     }
