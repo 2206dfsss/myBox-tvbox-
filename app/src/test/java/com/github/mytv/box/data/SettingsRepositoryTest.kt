@@ -13,6 +13,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = android.app.Application::class)
 class SettingsRepositoryTest {
     @Test
+    fun `标准界面大小为百分之九十且各档递增`() {
+        assertEquals(UiScale.Standard, AppSettings().uiScale)
+        assertEquals(listOf(0.8f, 0.9f, 1f, 1.1f), UiScale.entries.map { it.factor })
+    }
+
+    @Test
     fun `电视侧栏配置写入DataStore并能单独或随外观恢复默认`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repository = SettingsRepository(context)

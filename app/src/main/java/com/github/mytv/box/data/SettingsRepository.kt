@@ -36,8 +36,13 @@ enum class PaletteChoice(val label: String, val description: String) {
     Expressive("表现力", "主色之外再配一组对比色"),
 }
 
-/** 界面大小：文字和卡片一起缩放。 */
-enum class UiScale(val label: String, val factor: Float) { Small("小", 0.9f), Standard("标准", 1f), Large("大", 1.1f), Larger("特大", 1.2f) }
+/** 界面大小：文字和卡片一起缩放；标准档采用紧凑的 90%。 */
+enum class UiScale(val label: String, val factor: Float) {
+    Small("小", 0.8f),
+    Standard("标准", 0.9f),
+    Large("大", 1f),
+    Larger("特大", 1.1f),
+}
 
 /**
  * 布局模式（设计稿 S18 / S23）：盒子、投影仪把自己报成手机时手动改成电视。手动选择时同时锁定屏幕方向；
