@@ -67,6 +67,7 @@ import com.github.mytv.box.data.ConfigState
 import com.github.mytv.box.data.db.VodCollect
 import com.github.mytv.box.data.db.VodRecord
 import com.github.mytv.box.ui.components.SectionTitle
+import com.github.mytv.box.ui.components.MarqueeText
 import com.github.mytv.box.ui.components.ShelfRow
 import com.github.mytv.box.ui.home.ContinueCard
 import com.github.mytv.box.ui.navigation.DetailRoute
@@ -291,9 +292,9 @@ private fun DownloadLine(t: DownloadTask) {
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row {
-                Text(
-                    "${t.vodName} ${t.episodeName}".trim(), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                MarqueeText(
+                    "${t.vodName} ${t.episodeName}".trim(), MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                    modifier = Modifier.weight(1f),
                 )
                 Text(
                     if (t.state == DownloadState.QUEUED) "等待中" else "${(t.progress * 100).toInt()}%",
@@ -451,9 +452,9 @@ private fun TvOverview(data: MineData, free: Long, open: (NavKey) -> Unit) {
                     data.running.take(2).forEach { t ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row {
-                                Text(
-                                    "${t.vodName} ${t.episodeName}".trim(), style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                                MarqueeText(
+                                    "${t.vodName} ${t.episodeName}".trim(), MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 Text(downloadStatus(t), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }

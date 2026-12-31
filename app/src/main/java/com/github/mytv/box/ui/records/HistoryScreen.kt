@@ -95,6 +95,7 @@ import com.github.mytv.box.data.ConfigState
 import com.github.mytv.box.data.db.VodRecord
 import com.github.mytv.box.ui.components.AmbientScaffold
 import com.github.mytv.box.ui.components.GlassAlertDialog
+import com.github.mytv.box.ui.components.MarqueeText
 import com.github.mytv.box.ui.components.GlassIconButton
 import com.github.mytv.box.ui.mine.DateHeader
 import com.github.mytv.box.ui.mine.GlassChip
@@ -518,9 +519,9 @@ private fun HistoryRow(
                 HistoryThumb(r, tv, selecting, selected)
                 Spacer(Modifier.width(if (tv) 12.dp else 14.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        r.vodName, style = MaterialTheme.typography.titleSmall.copy(fontSize = if (tv) 14.sp else 15.sp),
-                        fontWeight = if (tv) null else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    MarqueeText(
+                        r.vodName, MaterialTheme.typography.titleSmall.copy(fontSize = if (tv) 14.sp else 15.sp),
+                        fontWeight = if (tv) null else FontWeight.SemiBold,
                     )
                     Text(RecordGroups.progressLine(r), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
                     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -73,6 +73,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import com.github.mytv.box.ui.components.LoadingIndicator
+import com.github.mytv.box.ui.components.MarqueeText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1610,8 +1611,8 @@ private fun PortraitPlayer(
             CompositionLocalProvider(LocalPanelInk provides ambientPanelInk(), LocalContentColor provides c.onSurface) {
                 Column(Modifier.fillMaxSize().navigationBarsPadding()) {
                     Column(Modifier.padding(start = Space.Page, end = Space.Page, top = 18.dp, bottom = 14.dp)) {
-                        Text(
-                            ui.title, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        MarqueeText(
+                            ui.title, color = c.onSurface,
                             style = PlayerTitleStyle.copy(fontSize = 28.sp, lineHeight = 34.sp, shadow = null),
                         )
                         val line = listOf(ui.subtitle, sourceLine).filter(String::isNotBlank).joinToString(" · ")
@@ -1654,7 +1655,7 @@ private fun PortraitPlayer(
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text("接下来", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-                                        Text(ui.episodes[ui.episodeIndex + 1].name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        MarqueeText(ui.episodes[ui.episodeIndex + 1].name, MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                         if (pb.duration > 0) Text("本集剩 $left 分钟", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                                     }
                                     Box(

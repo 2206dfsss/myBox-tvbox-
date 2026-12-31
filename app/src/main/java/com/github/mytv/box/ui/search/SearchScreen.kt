@@ -73,6 +73,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import com.github.mytv.box.ui.components.LoadingIndicator
+import com.github.mytv.box.ui.components.MarqueeText
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -983,10 +984,9 @@ private fun MergedCard(m: MergedVod, keyword: String?, open: (NavKey) -> Unit, c
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
+            MarqueeText(
                 highlight(m.title, keyword, c.primary),
                 style = TextStyle(fontFamily = AppSansFont, fontWeight = FontWeight.Bold, fontSize = if (compact) 16.sp else 18.sp, lineHeight = if (compact) 22.sp else 26.sp),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             val meta = listOfNotNull(m.year?.toString(), m.primary.item.typeName?.trim()?.takeIf(String::isNotEmpty)).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, style = NoteStyle, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -47,6 +47,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import com.github.mytv.box.ui.components.LoadingIndicator
+import com.github.mytv.box.ui.components.MarqueeText
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -547,8 +548,8 @@ private fun SiteRow(e: SiteEntry, current: Boolean, testing: Boolean, a: PanelAc
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        e.site.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    MarqueeText(
+                        e.site.name, style = MaterialTheme.typography.titleSmall,
                         color = if (inverted) c.surface else Color.Unspecified, modifier = Modifier.weight(1f, fill = false),
                     )
                     if (e.pinned) Icon(Icons.Rounded.PushPin, "已置顶", Modifier.padding(start = 4.dp).size(14.dp), tint = if (inverted) c.surface else c.primary)

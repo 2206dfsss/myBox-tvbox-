@@ -70,6 +70,7 @@ import com.github.mytv.box.data.DiscoverProvider
 import com.github.mytv.box.tvbox.Site
 import com.github.mytv.box.tvbox.VodClass
 import com.github.mytv.box.ui.components.ListTypes
+import com.github.mytv.box.ui.components.MarqueeText
 import com.github.mytv.box.ui.components.ListWindows
 import com.github.mytv.box.ui.components.ShelfRow
 import com.github.mytv.box.ui.components.rememberShelfState
@@ -264,7 +265,7 @@ private fun TvHeroInfo(state: State<TvFocus?>, modifier: Modifier = Modifier) {
     val type = MaterialTheme.typography
     Column(modifier.padding(top = 8.dp).widthIn(max = 560.dp)) {
         if (shown != null) {
-            Text(shown.title, style = type.heroTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            MarqueeText(shown.title, type.heroTitle)
             if (shown.meta.isNotBlank()) Text(shown.meta, style = type.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             if (!shown.desc.isNullOrBlank()) {
                 Text(shown.desc, style = type.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))

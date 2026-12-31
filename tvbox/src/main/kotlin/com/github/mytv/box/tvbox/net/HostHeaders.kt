@@ -2,6 +2,10 @@ package com.github.mytv.box.tvbox.net
 
 import com.github.mytv.box.tvbox.HostHeader
 import com.github.mytv.box.tvbox.containOrMatch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -108,8 +112,14 @@ class HostHeaderInterceptor(
 }
 
 /**
- * 图片防盗链后缀（规范 §8.6）：`http://x/a.jpg@Referer=http://y@User-Agent=okhttp` → 地址 + 请求头。
- * 只认 `@名称=值` 段，名称里不含 `/`，避免把地址里正常的 `@`（如 `user@host`）误拆。
+ * 图片防盗链后缀（规范 §8.6、§8.10）：`http://x/a.jpg@Referer=http://y@User-Agent=okhttp` → 地址 + 请求头。
+ * 另外两种写法也认：
+ * - `@Headers={"User-Agent":"…","Referer":"…"}`：不少 JAR 爬虫（Djuu、PanWebShare、MeijuMei 等）这样拼；
+ * - `@Headers=User-Agent=okhttp&Referer=https://x.com`：键值对写法。
+ *
+ * 地址经过 OkHttp 解析后，后缀里的空格、引号、花括号已经按 URL 规则编码（`%20`、`%22`、`%7B`…），
+ * 所以后缀先还原再拆。只认 `@名称=值` 段，名称里不含 `/`，避免把地址里正常的 `@`（如 `user@host`）误拆；
+ * 有的爬虫把后缀拼成 `?@Referer=…`，地址末尾多出来的 `?` 一并去掉。
  */
 object ImageUrls {
     private val SEGMENT = Regex("@([A-Za-z][A-Za-z0-9-]*)=")
@@ -118,16 +128,106 @@ object ImageUrls {
 
     fun parse(raw: String): Parsed {
         val first = SEGMENT.find(raw) ?: return Parsed(raw, emptyMap())
-        val url = raw.substring(0, first.range.first)
+        val url = raw.substring(0, first.range.first).let { if (it.endsWith("?")) it.dropLast(1) else it }
         val headers = LinkedHashMap<String, String>()
-        val matches = SEGMENT.findAll(raw, first.range.first).toList()
-        matches.forEachIndexed { i, m ->
-            val end = if (i + 1 < matches.size) matches[i + 1].range.first else raw.length
+        val tail = percentDecode(raw.substring(first.range.start))
+        var index = 0
+        while (index < tail.length) {
+            val m = SEGMENT.find(tail, index)?.takeIf { it.range.first == index } ?: break
             val name = m.groupValues[1]
-            val value = raw.substring(m.range.last + 1, end)
-            headers[name] = if (name.equals("User-Agent", ignoreCase = true)) UserAgents.expand(value) else value
+            val valueStart = m.range.last + 1
+            if (name.equals("Headers", ignoreCase = true)) {
+                if (tail.getOrNull(valueStart) == '{') {
+                    val end = jsonObjectEnd(tail, valueStart)
+                    if (end > 0) {
+                        parseJsonHeaders(tail.substring(valueStart, end), headers)
+                        index = end
+                        continue
+                    }
+                }
+                val next = SEGMENT.find(tail, valueStart)?.range?.first ?: tail.length
+                tail.substring(valueStart, next).split('&', ';').forEach { pair ->
+                    val eq = pair.indexOf('=')
+                    if (eq > 0) put(headers, pair.substring(0, eq).trim(), pair.substring(eq + 1).trim())
+                }
+                index = next
+                continue
+            }
+            val next = SEGMENT.find(tail, valueStart)?.range?.first ?: tail.length
+            put(headers, name, tail.substring(valueStart, next))
+            index = next
         }
         return Parsed(url, headers)
+    }
+
+    private fun put(headers: MutableMap<String, String>, name: String, value: String) {
+        if (name.isBlank() || name.equals("Headers", ignoreCase = true)) return
+        headers[name] = if (name.equals("User-Agent", ignoreCase = true)) UserAgents.expand(value) else value
+    }
+
+    private fun parseJsonHeaders(json: String, headers: MutableMap<String, String>) {
+        val obj = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrNull() ?: return
+        for ((name, value) in obj) {
+            if (value is JsonNull) continue
+            val primitive = value as? JsonPrimitive ?: continue
+            put(headers, name, primitive.content)
+        }
+    }
+
+    /** 从 [start] 处的 `{` 找到配对的 `}`（跳过字符串里的括号与转义），返回 `}` 后一位；不完整返回 -1。 */
+    private fun jsonObjectEnd(s: String, start: Int): Int {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in start until s.length) {
+            val ch = s[i]
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    ch == '\\' -> escaped = true
+                    ch == '"' -> inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) return i + 1
+                    }
+                }
+            }
+        }
+        return -1
+    }
+
+    /** 还原 URL 里的 `%XX`（按 UTF-8 字节）；不成对的 `%` 原样保留。 */
+    private fun percentDecode(s: String): String {
+        if ('%' !in s) return s
+        val out = StringBuilder(s.length)
+        val bytes = java.io.ByteArrayOutputStream()
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '%' && i + 2 < s.length && hex(s[i + 1]) >= 0 && hex(s[i + 2]) >= 0) {
+                bytes.reset()
+                while (i + 2 < s.length && s[i] == '%' && hex(s[i + 1]) >= 0 && hex(s[i + 2]) >= 0) {
+                    bytes.write(hex(s[i + 1]) * 16 + hex(s[i + 2]))
+                    i += 3
+                }
+                out.append(String(bytes.toByteArray(), Charsets.UTF_8))
+            } else {
+                out.append(s[i])
+                i++
+            }
+        }
+        return out.toString()
+    }
+
+    private fun hex(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> -1
     }
 }
 

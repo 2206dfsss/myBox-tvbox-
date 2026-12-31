@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import com.github.mytv.box.ui.components.LoadingIndicator
+import com.github.mytv.box.ui.components.MarqueeText
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -526,9 +527,9 @@ private fun GlassCandidateRow(
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
+                    MarqueeText(
                         cand.site.name, style = RowTitleStyle, fontWeight = if (recommended) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(Modifier.width(6.dp))
                     KindBadge(SiteKind.of(cand.site))
@@ -583,7 +584,7 @@ private fun SimilarRow(cand: SourceCandidate, onClick: () -> Unit) {
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(cand.item.vodName, style = RowTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                MarqueeText(cand.item.vodName, RowTitleStyle)
                 Text(
                     listOfNotNull(cand.site.name, cand.item.vodYear, cand.item.vodRemarks).filter(String::isNotBlank).joinToString("，"),
                     style = SheetNoteStyle, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,

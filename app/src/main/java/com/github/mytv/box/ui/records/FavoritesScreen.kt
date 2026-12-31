@@ -87,6 +87,7 @@ import com.github.mytv.box.data.ConfigState
 import com.github.mytv.box.data.db.VodCollect
 import com.github.mytv.box.ui.components.AmbientScaffold
 import com.github.mytv.box.ui.components.GlassIconButton
+import com.github.mytv.box.ui.components.MarqueeText
 import com.github.mytv.box.ui.components.shelfScroll
 import com.github.mytv.box.ui.mine.GlassChip
 import com.github.mytv.box.ui.mine.GlassSearchField
@@ -454,7 +455,7 @@ private fun UpdateRow(r: CollectRow, onClick: () -> Unit) {
                         Text("新 ${r.newEpisodes} 集", color = c.onError, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
                     }
                     Spacer(Modifier.width(8.dp))
-                    Text(r.collect.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    MarqueeText(r.collect.name, MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 }
                 val sub = listOfNotNull(
                     r.collect.remarks?.takeIf(String::isNotBlank) ?: "共 ${r.collect.episodeCount} 集",

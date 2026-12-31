@@ -189,9 +189,31 @@ class NetworkTest {
         )
         assertEquals("https://img2.doubanio.com/view/photo/s_ratio_poster/public/p2937582871.jpg", douban.url)
         assertEquals("https://movie.douban.com/", douban.headers["Referer"])
-        // 爬虫按 encodeURIComponent 编码，和 TVBox 一样按原样发出去（豆瓣只看 Referer）
-        assertEquals("Mozilla%2F5.0%20X", douban.headers["User-Agent"])
+        // OkHttp 解析地址时会把 UA 里的空格、斜杠编码，还原后再发
+        assertEquals("Mozilla/5.0 X", douban.headers["User-Agent"])
         assertNotNull(douban.url.toHttpUrlOrNull())
+        // 有的爬虫把后缀拼成 `?@Referer=…`
+        val query = ImageUrls.parse("https://img.example.com/a.jpg?@Referer=https://example.com/")
+        assertEquals("https://img.example.com/a.jpg", query.url)
+        assertEquals("https://example.com/", query.headers["Referer"])
+    }
+
+    @Test
+    fun imageUrlHeadersJsonObject() {
+        // JAR 爬虫（Djuu、PanWebShare、MeijuMi 等）的写法：@Headers={"User-Agent":"…","Referer":"…"}
+        val raw = """https://m.djuu.com/upload/a.jpg@Headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36","Referer":"https://m.djuu.com/"}"""
+        val parsed = ImageUrls.parse(raw)
+        assertEquals("https://m.djuu.com/upload/a.jpg", parsed.url)
+        assertEquals("https://m.djuu.com/", parsed.headers["Referer"])
+        assertEquals("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36", parsed.headers["User-Agent"])
+        // 经过 OkHttp 解析后的编码形式（空格 %20、引号 %22、花括号 %7B/%7D）
+        val encoded = raw.toHttpUrlOrNull()!!.toString()
+        assertTrue(encoded.contains("%7B"))
+        assertEquals(parsed, ImageUrls.parse(encoded))
+        // 规范 §8.10 的键值对写法
+        val pairs = ImageUrls.parse("http://host/a.m3u8@Headers=User-Agent=okhttp&Referer=https://x.com/")
+        assertEquals("http://host/a.m3u8", pairs.url)
+        assertEquals(mapOf("User-Agent" to "okhttp", "Referer" to "https://x.com/"), pairs.headers)
     }
 
     @Test
@@ -206,6 +228,22 @@ class NetworkTest {
             assertEquals("/cover.jpg", request.url.encodedPath)
             assertEquals("https://movie.douban.com/", request.headers["Referer"])
             assertEquals("UA1", request.headers["User-Agent"])
+        }
+    }
+
+    @Test
+    fun imageUrlHeadersInterceptor_sendsJsonHeaders() {
+        RoutedServer { textResponse("img") }.use { server ->
+            val client = OkHttpClient.Builder().addInterceptor(ImageUrlHeadersInterceptor()).build()
+            val url = server.url("/cover.jpg") +
+                """@Headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/158.0.0.0","Referer":"https://m.djuu.com/"}"""
+            client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                assertTrue(response.isSuccessful)
+            }
+            val request = server.requests.first()
+            assertEquals("/cover.jpg", request.url.encodedPath)
+            assertEquals("https://m.djuu.com/", request.headers["Referer"])
+            assertEquals("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/158.0.0.0", request.headers["User-Agent"])
         }
     }
 

@@ -112,6 +112,7 @@ import java.io.File
 import com.github.mytv.box.data.VideoTag
 import com.github.mytv.box.data.VideoTagSize
 import com.github.mytv.box.data.VideoTagStyle
+import com.github.mytv.box.ui.components.MarqueeText
 import com.github.mytv.box.ui.theme.FilmTitleFont
 import com.github.mytv.box.ui.theme.LocalIsTv
 import kotlinx.coroutines.delay
@@ -275,9 +276,9 @@ fun PlayerTopBar(
     if (LocalIsTv.current) {
         Row(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                Text(
+                MarqueeText(
                     listOf(title, subtitle).filter(String::isNotBlank).joinToString(" "), color = OnVideo,
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 )
                 if (source.isNotBlank()) Text(source, color = OnVideoDim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -289,7 +290,7 @@ fun PlayerTopBar(
     Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         VideoGlassButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回", onBack)
         Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
-            Text(title.ifBlank { subtitle }, color = OnVideo, style = PlayerTitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            MarqueeText(title.ifBlank { subtitle }, PlayerTitleStyle, color = OnVideo)
             val line = listOf(subtitle.takeIf { title.isNotBlank() }.orEmpty(), source).filter(String::isNotBlank).joinToString(" · ")
             if (line.isNotBlank()) {
                 Text(
@@ -742,7 +743,7 @@ fun AutoNextCard(nextName: String, secondsLeft: Int, onPlayNow: () -> Unit, onCa
     ) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.widthIn(max = 260.dp)) {
-                Text("接下来 $nextName", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                MarqueeText("接下来 $nextName", MaterialTheme.typography.titleSmall)
                 Text("$secondsLeft 秒后播放", style = MaterialTheme.typography.bodySmall, color = OnVideoDim)
             }
             TextButton(onCancel) { Text("取消", color = OnVideo) }

@@ -58,6 +58,7 @@ import com.github.mytv.box.AppContainer
 import com.github.mytv.box.ui.components.AmbientScaffold
 import com.github.mytv.box.ui.components.GlassAlertDialog
 import com.github.mytv.box.ui.components.GlassIconButton
+import com.github.mytv.box.ui.components.MarqueeText
 import com.github.mytv.box.ui.components.PanelDivider
 import com.github.mytv.box.ui.navigation.UrlPlayerRoute
 import com.github.mytv.box.ui.theme.LocalIsTv
@@ -209,10 +210,7 @@ private fun GroupHead(head: DownloadTask, size: Int, modifier: Modifier) {
         }
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(
-                head.vodName, style = MaterialTheme.typography.titleMedium, fontWeight = if (tv) null else FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            MarqueeText(head.vodName, MaterialTheme.typography.titleMedium, fontWeight = if (tv) null else FontWeight.SemiBold)
             Text(
                 listOf(head.siteName.ifBlank { head.siteKey }, head.flag, "$size 集").joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -236,7 +234,7 @@ private fun TaskRow(t: DownloadTask, onPlay: () -> Unit, onPause: () -> Unit, on
     ) {
         Row(Modifier.padding(start = if (tv) 14.dp else 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(t.episodeName.ifBlank { "第 ${t.episodeIndex + 1} 集" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                MarqueeText(t.episodeName.ifBlank { "第 ${t.episodeIndex + 1} 集" }, MaterialTheme.typography.bodyLarge)
                 Text(
                     downloadStatus(t), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = if (t.state == DownloadState.FAILED) c.error else c.onSurfaceVariant,
