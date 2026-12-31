@@ -117,6 +117,7 @@ class SsdpAdvertiser(
     private val server: String = Upnp.serverToken(),
     private val maxAge: Int = 1800,
     private val logger: (String, Throwable?) -> Unit = { _, _ -> },
+    private val socketFactory: () -> MulticastSocket = { MulticastSocket(null) },
 ) {
     @Volatile private var socket: MulticastSocket? = null
     @Volatile private var running = false
@@ -144,15 +145,17 @@ class SsdpAdvertiser(
     @Synchronized
     fun start() {
         if (running) return
-        val group = InetAddress.getByName(Upnp.SSDP_HOST)
-        val s = MulticastSocket(null).apply {
-            reuseAddress = true
-            bind(InetSocketAddress(Upnp.SSDP_PORT))
-            timeToLive = 4
-            soTimeout = 1000
-        }
-        val iface = interfaceAddress()?.let { runCatching { NetworkInterface.getByInetAddress(it) }.getOrNull() }
+        var opened: MulticastSocket? = null
         try {
+            val group = InetAddress.getByName(Upnp.SSDP_HOST)
+            val s = socketFactory().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(Upnp.SSDP_PORT))
+                timeToLive = 4
+                soTimeout = 1000
+            }
+            opened = s
+            val iface = interfaceAddress()?.let { runCatching { NetworkInterface.getByInetAddress(it) }.getOrNull() }
             if (iface != null) {
                 s.joinGroup(InetSocketAddress(group, Upnp.SSDP_PORT), iface)
                 runCatching { s.networkInterface = iface }
@@ -160,13 +163,17 @@ class SsdpAdvertiser(
                 @Suppress("DEPRECATION")
                 s.joinGroup(group)
             }
+            socket = s
+            running = true
+            thread = Thread({ loop(s, group) }, "ssdp-advertiser").apply { isDaemon = true; start() }
         } catch (e: Exception) {
-            s.close()
-            throw e
+            // 换 Wi-Fi / 断网时网卡可能已经消失，joinGroup 会抛 ENODEV；发现失败不应带走应用，留给下次网络变化重试。
+            running = false
+            socket = null
+            thread = null
+            runCatching { opened?.close() }
+            logger("SSDP 启动失败", e)
         }
-        socket = s
-        running = true
-        thread = Thread({ loop(s, group) }, "ssdp-advertiser").apply { isDaemon = true; start() }
     }
 
     @Synchronized

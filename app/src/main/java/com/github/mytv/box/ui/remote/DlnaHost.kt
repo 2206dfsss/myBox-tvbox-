@@ -166,9 +166,14 @@ class DlnaHost(
         }
     }
 
-    /** 换了 Wi-Fi：重新加入组播并公告新地址。 */
+    /** 换了 Wi-Fi：重新加入组播并公告新地址；上次启动失败时也要重试。 */
     fun restart() {
-        scope.launch(Dispatchers.IO) { synchronized(this@DlnaHost) { renderer?.takeIf { it.isRunning }?.restart() } }
+        scope.launch(Dispatchers.IO) {
+            synchronized(this@DlnaHost) {
+                runCatching { renderer?.restart() }
+                    .onFailure { Log.w("DlnaRenderer", "restart failed", it) }
+            }
+        }
     }
 
     @Synchronized
