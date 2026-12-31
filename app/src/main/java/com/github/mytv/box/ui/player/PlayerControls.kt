@@ -172,9 +172,10 @@ class PlaybackState(val player: KernelPlayer) {
         audioFormat = player.audioFormat
         tracks = player.tracks
         trackSelection = player.trackSelection
-        position = player.currentPosition.coerceAtLeast(0)
-        duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-        buffered = player.bufferedPosition.coerceAtLeast(0)
+        // 一律按原视频时间轴（「彻底移除」广告后播放时间轴更短，进度、标记、拖动都还是原视频的时间）
+        position = player.sourcePosition.coerceAtLeast(0)
+        duration = player.sourceDuration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        buffered = player.sourceBufferedPosition.coerceAtLeast(0)
         isLive = player.isLive
     }
 }

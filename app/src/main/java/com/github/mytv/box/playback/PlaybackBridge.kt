@@ -23,6 +23,7 @@ data class PlaybackInfo(
     val episodeName: String? = null,
     val siteName: String? = null,
     val pic: String? = null,
+    /** 进度和总时长一律是原视频时间（「彻底移除」广告后播放时间轴更短，但遥控、投屏、记录都按原视频算）。 */
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val playing: Boolean = false,
@@ -48,8 +49,8 @@ data class PlaybackInfo(
     val fullTitle: String get() = listOfNotNull(title, episodeName?.takeIf { it.isNotBlank() && episodeCount > 1 }).joinToString(" ")
 }
 
-/** 远程能让播放页弹出的面板（设计稿 S17「快捷操作」：选集、换源、字幕）。 */
-enum class PlaybackPanel { Episodes, Sources, Subtitles }
+/** 远程能让播放页弹出的面板（设计稿 S17「快捷操作」：选集、换源、字幕；播放医生解释「为什么还有广告」时会打开去广告）。 */
+enum class PlaybackPanel { Episodes, Sources, Subtitles, AdBlock }
 
 /** 播放页对外的控制面。由 [PlaybackBridge] 保证在主线程调用。 */
 interface PlaybackControl {

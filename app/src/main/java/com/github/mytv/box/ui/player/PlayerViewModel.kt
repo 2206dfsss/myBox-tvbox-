@@ -19,6 +19,10 @@ import com.github.mytv.box.data.PreparedSubtitle
 import com.github.mytv.box.data.SkipTimes
 import com.github.mytv.box.data.db.VodRecord
 import com.github.mytv.box.tvbox.Episode
+import com.github.mytv.box.tvbox.TvBoxConfig
+import com.github.mytv.box.tvbox.adblock.HlsAdRule
+import com.github.mytv.box.tvbox.adblock.HlsRuleLearner
+import com.github.mytv.box.tvbox.adblock.Learning
 import com.github.mytv.box.tvbox.Parse
 import com.github.mytv.box.tvbox.ParseOutcome
 import com.github.mytv.box.tvbox.ParseResolver
@@ -30,6 +34,7 @@ import com.github.mytv.box.tvbox.SniffPage
 import com.github.mytv.box.tvbox.VodDetail
 import com.github.mytv.box.tvbox.danmaku.DanmakuItem
 import com.github.mytv.box.tvbox.danmaku.DanmakuMatch
+import com.github.mytv.box.tvbox.sniff.Sniffer
 import com.github.mytv.box.torrent.P2pKind
 import com.github.mytv.box.torrent.P2pLinks
 import com.github.mytv.box.torrent.TorrentMeta
@@ -535,10 +540,11 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
             return
         }
         // 迅雷 / 快车 / 旋风包着的普通直链：还原成原始地址再播
+        val mediaUrl = P2pLinks.unwrap(finalUrl)
         val media = PlayableMedia(
-            url = P2pLinks.unwrap(finalUrl), headers = target.headers, subtitles = subs + extraSubtitles,
+            url = mediaUrl, headers = target.headers, subtitles = subs + extraSubtitles,
             startPositionMs = target.positionMs ?: start, format = target.format, drm = target.drm,
-            title = mediaTitle(), artwork = _ui.value.pic,
+            title = mediaTitle(), artwork = _ui.value.pic, ad = adBlockFor(mediaUrl),
         )
         _ui.update { it.copy(phase = PlayerPhase.Ready(media)) }
         loadDanmaku(target)
@@ -643,7 +649,7 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
         val s = _ui.value
         val q = s.qualities.getOrNull(index) ?: return
         val media = (s.phase as? PlayerPhase.Ready)?.media ?: return
-        _ui.update { it.copy(qualityIndex = index, phase = PlayerPhase.Ready(media.copy(url = q.url, startPositionMs = -1))) }
+        _ui.update { it.copy(qualityIndex = index, phase = PlayerPhase.Ready(media.copy(url = q.url, startPositionMs = -1, ad = adBlockFor(q.url)))) }
     }
 
     /** 本地选的字幕：加到当前媒体并从当前位置继续。 */
@@ -800,11 +806,108 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
     fun setEndingStart(positionMs: Long, durationMs: Long) =
         updateSkips { it.copy(endingLengthMs = if (positionMs <= 0 || durationMs <= positionMs) 0 else durationMs - positionMs) }
 
-    fun clearSkips() = updateSkips { SkipTimes() }
+    /** 清掉片头片尾；手动标的广告留着（在去广告面板里一条条删）。 */
+    fun clearSkips() = updateSkips { SkipTimes(middles = it.middles) }
 
     private fun updateSkips(transform: (SkipTimes) -> SkipTimes) {
         val key = seriesKey ?: return
         viewModelScope.launch { c.playerSettings.setSkipTimes(key, transform(_ui.value.userSkips)) }
+    }
+
+    // ------------------------------------------------------------------------------------ 去广告
+
+    /** 片头片尾和广告标记能不能存下来（直链推送、临时地址没有剧名可记）。 */
+    val canSaveSkips: Boolean get() = seriesKey != null
+
+    /** 手动标的一段广告至少这么长（原视频时间轴，毫秒）。 */
+    private val minAdMarkMs = 1_000L
+
+    /** 去掉这一集里手动标过的一段广告。 */
+    fun removeAdMark(range: LongRange) = updateSkips { it.copy(middles = it.middles.filterNot { r -> r == range }) }
+
+    /**
+     * 去广告用的嗅探器：从当前配置里取 m3u8 去广正则，配置换了就跟着换。
+     * 这个字段在类体里声明得靠后：`init` 里的 [loadUrl] 在 `viewModelScope`（Main.immediate）上会同步跑进来，
+     * 那时它还没初始化，所以不能拿「还没赋过值」当成「默认嗅探器」——没配过的时候按 [Sniffer.DEFAULT] 现给一个。
+     */
+    private var snifferConfig: TvBoxConfig? = null
+    private var sniffer: Sniffer? = null
+
+    private fun adSniffer(): Sniffer {
+        val config = (c.sources.state.value as? ConfigState.Ready)?.config
+        if (sniffer == null || config !== snifferConfig) {
+            snifferConfig = config
+            sniffer = Sniffer.from(config)
+        }
+        return sniffer ?: Sniffer.DEFAULT
+    }
+
+    /** 按这个地址开一个去广告会话。去广告关着、不是网络地址时为 null：那种情况什么都不做。 */
+    private fun adBlockFor(url: String): AdPlayback? {
+        val siteKey = (route as? VodPlayerRoute)?.siteKey ?: (route as? UrlPlayerRoute)?.sourceKey
+        val name = _ui.value.siteName.ifBlank { siteKey?.let { siteName(it) }.orEmpty() }
+        return runCatching { c.adBlock.begin(url, adSniffer(), siteKey, name) }.getOrNull()
+    }
+
+    /**
+     * 换了去广告的方式、或者刚学出来一条规则：换个新会话从当前位置重开（「彻底移除」要重新取一遍列表）。
+     * 现在没有会话（去广告是打开之后才开的）也在这里补上。[paused]：这次播放要不要暂停去广告。
+     */
+    fun restartAdBlock(paused: Boolean = false) {
+        val media = (_ui.value.phase as? PlayerPhase.Ready)?.media ?: return
+        val next = media.copy(ad = adBlockFor(media.url), startPositionMs = -1)
+        if (next == media) return
+        next.ad?.setPaused(paused)
+        _ui.update { it.copy(phase = PlayerPhase.Ready(next)) }
+    }
+
+    /** 标了一段广告的结果：[range] 是记住的那一段（原视频时间轴），[saved] 是不是记下来了，[learning] 是归纳规则的结果。 */
+    class AdMark(val range: LongRange, val saved: Boolean, val learning: Learning)
+
+    /** 要用这一集的列表（归纳规则、AI 找规律）而它还没经过会话时，先取回来看一遍。返回拿到了没有。 */
+    suspend fun ensureAdPlaylist(): Boolean {
+        val media = (_ui.value.phase as? PlayerPhase.Ready)?.media ?: return false
+        val ad = media.ad ?: return false
+        return ad.playlist != null || ad.fetch(c.mediaHttp.client(), media.headers)
+    }
+
+    /**
+     * 标了一段广告（原视频时间轴）：记住这一集的这一段（播到这里自动跳过），并从列表结构里归纳一条规则。
+     * 记住的区间按列表的分片对齐（广告结束后再按「到这里结束」，总会多标出正片的一点点）；拿不到列表时按按下的位置算。
+     */
+    suspend fun markAd(startMs: Long, endMs: Long): AdMark {
+        val media = (_ui.value.phase as? PlayerPhase.Ready)?.media
+        val ad = media?.ad
+        var learning: Learning = Learning.Failed(Learning.Reason.NoPlaylist)
+        var range = startMs until endMs
+        if (ad != null) {
+            ensureAdPlaylist()
+            ad.playlist?.let { playlist ->
+                withContext(Dispatchers.Default) {
+                    HlsRuleLearner.markedRange(playlist, startMs / 1000.0, endMs / 1000.0)?.let { range = it.rangeMs }
+                    learning = ad.learn(startMs, endMs)
+                }
+            }
+        }
+        val key = seriesKey
+        val saved = key != null && range.last + 1 - range.first >= minAdMarkMs
+        if (key != null && saved) {
+            c.playerSettings.setSkipTimes(
+                key, _ui.value.userSkips.copy(middles = (_ui.value.userSkips.middles + listOf(range)).distinct().sortedBy { it.first }),
+            )
+        }
+        return AdMark(range, saved, learning)
+    }
+
+    /** 保存一条学出来（或模型给的）规则；已经有一条条件一样但关着的，就把它打开。等设置传到去广告引擎再返回。 */
+    suspend fun saveAdRule(rule: HlsAdRule) {
+        var saved = rule
+        c.playerSettings.setAdBlock { p ->
+            val same = p.rules.firstOrNull { it.match == rule.match }
+            saved = if (same == null) rule else same.copy(enabled = true)
+            p.copy(rules = if (same == null) p.rules + rule else p.rules.map { if (it.id == same.id) saved else it })
+        }
+        c.adBlock.awaitPrefs { p -> p.rules.any { it.id == saved.id && it.enabled } }
     }
 
     /** 播完一集：有下一集就接着播，返回是否还有下一集。 */
@@ -841,7 +944,11 @@ class PlayerViewModel(private val c: AppContainer, private val route: NavKey) : 
                 return@launch
             }
             // 迅雷 / 快车 / 旋风包着的普通直链：还原成原始地址再播
-            val media = PlayableMedia(P2pLinks.unwrap(url), r.headers, subs + extraSubtitles, start, title = _ui.value.title.ifBlank { r.title }, artwork = r.pic)
+            val mediaUrl = P2pLinks.unwrap(url)
+            val media = PlayableMedia(
+                mediaUrl, r.headers, subs + extraSubtitles, start, title = _ui.value.title.ifBlank { r.title }, artwork = r.pic,
+                ad = adBlockFor(mediaUrl),
+            )
             _ui.update { it.copy(phase = PlayerPhase.Ready(media)) }
         }
     }

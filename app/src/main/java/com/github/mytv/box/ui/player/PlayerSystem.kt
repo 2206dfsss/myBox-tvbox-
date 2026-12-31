@@ -229,9 +229,9 @@ fun PipController(player: KernelPlayer, enabled: Boolean, aspect: () -> Float, s
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 when (intent.getIntExtra(PIP_EXTRA, 0)) {
-                    PIP_REWIND -> player.seekTo((player.currentPosition - stepMs).coerceAtLeast(0))
+                    PIP_REWIND -> player.seekToSource((player.sourcePosition - stepMs).coerceAtLeast(0))
                     PIP_TOGGLE -> if (player.isPlaying) player.pause() else player.play()
-                    PIP_FORWARD -> player.seekTo(player.currentPosition + stepMs)
+                    PIP_FORWARD -> player.seekToSource(player.sourcePosition + stepMs)
                 }
             }
         }

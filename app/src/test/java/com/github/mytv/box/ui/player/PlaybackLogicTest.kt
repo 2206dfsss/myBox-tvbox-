@@ -60,6 +60,49 @@ class PlaybackLogicTest {
     }
 
     @Test
+    fun adBlocksJoinThePlanOnTheOriginalTimeline() {
+        val plan = SkipLogic.plan(
+            site, SkipTimes(middles = listOf(900_000L until 915_000L)), 2_710_000,
+            ads = listOf(120_000L until 150_000L),
+        )
+        // 规则认出来的广告、手动标的广告各自放一处，站点给的中段不混进来
+        assertEquals(listOf(120_000L until 150_000L), plan.ads)
+        assertEquals(listOf(900_000L until 915_000L), plan.marks)
+        assertEquals(listOf(600_000L until 630_000L), plan.middles)
+        assertEquals(5, plan.markers(2_710_000).size)
+        assertFalse(plan.isEmpty)
+        // 默认都跳：片头、中段、两种广告
+        assertEquals(92_000L, SkipLogic.skipTarget(plan, 50_000))
+        assertEquals(630_000L, SkipLogic.skipTarget(plan, 605_000))
+        assertEquals(150_000L, SkipLogic.skipTarget(plan, 130_000))
+        assertEquals(915_000L, SkipLogic.skipTarget(plan, 905_000))
+        // 关掉「跳过片头片尾」：片头和站点给的中段不跳，广告照样跳（两个开关互不相干）
+        assertEquals(null, SkipLogic.skipTarget(plan, 50_000, autoSkip = false))
+        assertEquals(null, SkipLogic.skipTarget(plan, 605_000, autoSkip = false))
+        assertEquals(150_000L, SkipLogic.skipTarget(plan, 130_000, autoSkip = false))
+        assertEquals(915_000L, SkipLogic.skipTarget(plan, 905_000, autoSkip = false))
+        // 去广告关着 / 本次播放暂停：广告不跳，片头照跳
+        assertEquals(92_000L, SkipLogic.skipTarget(plan, 50_000, adSkip = false))
+        assertEquals(null, SkipLogic.skipTarget(plan, 130_000, adSkip = false))
+        assertEquals(null, SkipLogic.skipTarget(plan, 905_000, adSkip = false))
+        assertEquals(null, SkipLogic.skipTarget(plan, 130_000, autoSkip = false, adSkip = false))
+    }
+
+    @Test
+    fun adEndsAreToldApartFromTheOpening() {
+        val plan = SkipLogic.plan(
+            site, SkipTimes(openingEndMs = 75_000), 2_710_000,
+            ads = listOf(120_000L until 150_000L, 600_000L until 630_000L),
+        )
+        assertEquals(75_000L, SkipLogic.skipTarget(plan, 10_000))
+        assertFalse(plan.isAdEnd(75_000L))
+        assertTrue(plan.isAdEnd(150_000L))
+        // 一段广告的结尾和站点给的中段结尾是同一帧：按中段说，不说成广告
+        assertFalse(plan.isAdEnd(630_000L))
+        assertFalse(plan.isAdEnd(300_000L))
+    }
+
+    @Test
     fun seekAcceleration() {
         assertEquals(10_000L, SeekAccel.stepMs(10_000, 0))
         assertEquals(10_000L, SeekAccel.stepMs(10_000, 5))

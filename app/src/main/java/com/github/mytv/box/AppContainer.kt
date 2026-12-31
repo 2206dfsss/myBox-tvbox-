@@ -48,6 +48,7 @@ import com.github.mytv.box.spider.SpiderVodSourceProvider
 import com.github.mytv.box.sync.SyncRepository
 import com.github.mytv.box.torrent.TorrentEngine
 import com.github.mytv.box.torrent.TorrentStreamRoute
+import com.github.mytv.box.ui.player.AdBlockEngine
 import com.github.mytv.box.ui.player.UndisguiseRoute
 import com.github.mytv.box.ui.remote.RemoteHub
 import com.github.mytv.box.update.UpdateController
@@ -142,6 +143,8 @@ class AppContainer(context: Context) {
     /** 单独设置的直播地址（手机推送、管理网页「设为直播源」）：设了就替换配置里的直播源。 */
     val liveApi = LiveApiRepository(appContext, okHttp)
     val playerSettings = PlayerSettingsRepository(appContext)
+    /** HLS 去广告：读设置、按配置取旧正则、给每次播放发会话、记规则命中。 */
+    val adBlock = AdBlockEngine(appContext, playerSettings, appScope)
     /** 视频标签目录（badges-noframe.json）：磁盘缓存 + 后台刷新；设置页和播放器共用。 */
     val videoTags = VideoTagRepository(appContext, okHttp, appScope) { url ->
         GithubMirrors.candidates(appContext, url, GithubMirror.Auto).mapNotNull { it.urlFor(url) }
@@ -262,8 +265,8 @@ class AppContainer(context: Context) {
     /** 播放页开着时，后台搜站让路。 */
     val playback = PlaybackPresence()
 
-    /** 点播缓存：WorkManager 前台任务下载，本地服务 `/download/<id>/<文件>` 播放。 */
-    val downloads = DownloadRepository(appContext, okHttp, vod, sources, vodExtras.downloads(), appScope)
+    /** 点播缓存：WorkManager 前台任务下载，本地服务 `/download/<id>/<文件>` 播放。开着去广告时，下载的列表不带广告分片。 */
+    val downloads = DownloadRepository(appContext, okHttp, vod, sources, vodExtras.downloads(), appScope, adBlock)
 
     /** 追更：每天后台检查一次，有更新时置角标并发通知。 */
     val follow = FollowRepository(appContext, favorites, vod, sources, vodExtras.vodPrefs())

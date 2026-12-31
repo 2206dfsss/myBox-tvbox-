@@ -108,7 +108,7 @@ import kotlin.math.roundToInt
 // 压暗的 thick 材质，画面在后面继续播放；电视上同一套内容改成焦点操作。竖屏播放页把同样的内容放在画面下方。
 // ---------------------------------------------------------------------------------------------
 
-enum class PlayerPanel { Episodes, Lines, Quality, Subtitle, Danmaku, Info, More, Cast }
+enum class PlayerPanel { Episodes, Lines, Quality, Subtitle, Danmaku, Info, More, Cast, AdBlock }
 
 /**
  * 面板内容的配色。默认是压在画面上的白字（右侧面板、直播设置，设计稿 S10 `.pl-panel`）；

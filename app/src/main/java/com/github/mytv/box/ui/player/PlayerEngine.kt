@@ -14,7 +14,9 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.util.Consumer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
@@ -24,8 +26,10 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleExtractor
+import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ForwardingRenderer
@@ -53,6 +57,7 @@ import com.github.mytv.box.tvbox.Drm
 import com.github.mytv.box.tvbox.sniff.StreamSignature
 import okhttp3.OkHttpClient
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 // ---------------------------------------------------------------------------------------------
@@ -72,6 +77,11 @@ data class PlayableMedia(
     val artwork: String? = null,
     /** 直播（无进度、不记历史）。 */
     val live: Boolean = false,
+    /**
+     * 去广告会话（[AdBlockEngine.begin]）；没有规则、不是网络地址、去广告关着时为 null。
+     * 有了它 [startPositionMs] 按「原视频时间」理解：「彻底移除」广告后播放时间轴变短，内核自己换算。
+     */
+    val ad: AdPlayback? = null,
 )
 
 /** 字幕时间偏移（微秒），播放线程读、界面线程写。正数 = 字幕推后。 */
@@ -210,11 +220,39 @@ class PlayerEngine(
     var retried: PlaybackException? = null
         private set
 
+    /** 这次播放的去广告会话（见 [PlayableMedia.ad]）。 */
+    private var ad: AdPlayback? = null
+
+    /** 要定位到的原视频时间：列表还没看到、还不知道播放时间轴长什么样，等时间线出来再定位。 */
+    @Volatile
+    private var pendingSourceMs: Long? = null
+
+    /** 播放时间轴上的位置 → 原视频时间轴（「彻底移除」广告后两边不同）。 */
+    fun toSourcePosition(playMs: Long): Long = ad?.toSourceMs(playMs) ?: playMs
+
+    /**
+     * 现在看到的是原视频的哪一秒。还等着列表、没定位过去的那一小会儿，播放器自己报的是 0，
+     * 这时就是要定位到的那一秒：紧接着又要重开（换去广告的方式）时才不会把这当成从头开始看。
+     */
+    fun sourcePosition(): Long = pendingSourceMs ?: toSourcePosition(player.currentPosition)
+
+    /** 原视频时间轴上的位置 → 播放时间轴。 */
+    fun toPlayPosition(sourceMs: Long): Long = ad?.toPlayMs(sourceMs) ?: sourceMs
+
     init {
         // 在界面的监听之前注册，先判断要不要重试
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) opening = null
+                // 已经播起来了还等着定位：这份内容不是列表（没有删分片），直接按现在的时间轴定位
+                if (playbackState == Player.STATE_READY) {
+                    opening = null
+                    seekPending()
+                }
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                // 起播时等着列表的那次定位：时间线有可能是列表还没取到时的占位，等列表看过了（「彻底移除」删了多少知道了）再定位
+                if (ad?.report != null) seekPending()
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -222,9 +260,16 @@ class PlayerEngine(
                 guess = nextGuess(media, error) ?: return
                 retried = error
                 AppLog.w("Player", "格式不对（${error.errorCodeName}），${if (guess == FormatGuess.Content) "按内容重新判断" else "当成普通媒体文件重试"}：${media.url}")
-                start(media, player.currentPosition)
+                start(media, pendingSourceMs ?: toSourcePosition(player.currentPosition))
             }
         })
+    }
+
+    /** 等着列表的那次定位（[pendingSourceMs]）：按这次会话的时间轴换算后定位。 */
+    private fun seekPending() {
+        val source = pendingSourceMs ?: return
+        pendingSourceMs = null
+        player.seekTo(toPlayPosition(source))
     }
 
     /** 认错格式时下一步怎么试；没有别的可试了返回 null。内容已经认出来的不再换。 */
@@ -242,7 +287,9 @@ class PlayerEngine(
      * 播放前要再处理一次地址（例如磁力 / BT 先起本地流）就加在这里之前。外部播放器走 `ExternalPlayers.open`。
      */
     fun open(media: PlayableMedia, keepPosition: Boolean = false) {
-        val position = if (keepPosition) player.currentPosition else media.startPositionMs
+        // 续播的位置按原视频时间算：换的可能是另一个会话（换集、换方式），两边的时间轴不一样长
+        val position = if (keepPosition) toSourcePosition(player.currentPosition) else media.startPositionMs
+        ad = media.ad?.takeIf { it.url == media.url }
         opening = media
         retried = null
         // 站点明确给了格式、或不是 http(s) 的，按给的来；其它先看内容再定
@@ -250,11 +297,29 @@ class PlayerEngine(
         start(media, position)
     }
 
+    /** [position] 是原视频时间轴上的位置。 */
     private fun start(media: PlayableMedia, position: Long) {
         player.setMediaSource(mediaSource(media), false)
-        if (position > 0) player.seekTo(position) else player.seekToDefaultPosition()
+        pendingSourceMs = null
+        when {
+            position <= 0 -> player.seekToDefaultPosition()
+            // 列表还没经过数据源，「彻底移除」之后的时间轴还不知道：先从头开着，等时间线出来再定位
+            ad != null && ad?.report == null && maybePlaylist(media) -> {
+                pendingSourceMs = position
+                player.seekToDefaultPosition()
+            }
+            else -> player.seekTo(toPlayPosition(position))
+        }
         player.prepare()
         player.playWhenReady = true
+    }
+
+    /** 地址是不是可能是播放列表：是才值得等列表看过再定位（.mp4、.mkv 这些列表规则管不着，直接定位，免得先闪一下片头）。 */
+    private fun maybePlaylist(media: PlayableMedia): Boolean {
+        val mime = mimeOf(media.format, media.url)
+        if (mime != null) return mime == MimeTypes.APPLICATION_M3U8
+        val ext = media.url.substringBefore('#').substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return ext !in NOT_PLAYLIST
     }
 
     fun release() {
@@ -287,11 +352,11 @@ class PlayerEngine(
             .setAllowChunklessPreparation(false)
             .setDrmSessionManagerProvider(drmProvider(media))
             .createMediaSource(item)
-        return withSubtitles(hls, local.subtitleConfigurations, dataSource)
+        return withSubtitles(hls, local.subtitleConfigurations, dataSource, media.ad)
     }
 
     /** 并入外挂字幕。默认工厂自己会做，但改不了它造的 HLS 源，所以 HLS 在这里照它的做法并。 */
-    private fun withSubtitles(video: MediaSource, subtitles: List<MediaItem.SubtitleConfiguration>, dataSource: DataSource.Factory): MediaSource {
+    private fun withSubtitles(video: MediaSource, subtitles: List<MediaItem.SubtitleConfiguration>, dataSource: DataSource.Factory, ad: AdPlayback?): MediaSource {
         val parsers = DefaultSubtitleParserFactory()
         val sources = subtitles.mapNotNull { s ->
             val format = Format.Builder()
@@ -303,7 +368,9 @@ class PlayerEngine(
                 .setId(s.id)
                 .build()
             if (!parsers.supportsFormat(format)) return@mapNotNull null
-            ProgressiveMediaSource.Factory(dataSource, ExtractorsFactory { arrayOf(SubtitleExtractor(parsers.create(format), format)) })
+            val parser = parsers.create(format)
+            val used = if (ad == null) parser else RemappedSubtitleParser(parser, ad)
+            ProgressiveMediaSource.Factory(dataSource, ExtractorsFactory { arrayOf(SubtitleExtractor(used, format)) })
                 .createMediaSource(MediaItem.fromUri(s.uri))
         }
         return if (sources.isEmpty()) video else MergingMediaSource(video, *sources.toTypedArray())
@@ -318,8 +385,13 @@ class PlayerEngine(
             .apply { if (ua != null) setUserAgent(ua) }
     }
 
-    private fun dataSourceFactory(media: PlayableMedia): DataSource.Factory =
-        DefaultDataSource.Factory(context, DisguiseStrippingDataSource.Factory(httpFactory(media)))
+    private fun dataSourceFactory(media: PlayableMedia): DataSource.Factory {
+        val base = DisguiseStrippingDataSource.Factory(httpFactory(media))
+        // 有规则管这个地址才让列表经过去广告的数据源；别的源（Emby、WebDAV、本地文件）一点开销都没有
+        val session = media.ad?.takeIf { it.url == media.url && it.wanted }
+        val chain = if (session == null) base else AdFilterDataSource.Factory(base, session)
+        return DefaultDataSource.Factory(context, chain)
+    }
 
     private fun mediaSourceFactory(media: PlayableMedia, dataSource: DataSource.Factory): DefaultMediaSourceFactory {
         // TS 没有容器级时长，media3 靠读文件头尾的 PCR 算，默认只在结尾 112800 字节里找；
@@ -409,6 +481,12 @@ class PlayerEngine(
 
         private fun isHttp(url: String) = url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 
+        /** 一看就不是播放列表的后缀（地址里没有别的线索时按它算）。 */
+        private val NOT_PLAYLIST = setOf(
+            "mp4", "m4v", "mkv", "webm", "flv", "avi", "mov", "ts", "m2ts", "mpg", "mpeg", "wmv", "rmvb", "rm", "3gp",
+            "mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "mpd", "iso",
+        )
+
         /** 格式提示（`format` 或地址特征）→ Media3 MIME；认不出返回 null 交给 Media3 自己推断。 */
         fun mimeOf(format: String?, url: String): String? {
             val f = format?.trim()?.lowercase().orEmpty()
@@ -448,6 +526,29 @@ class PlayerEngine(
 
         private fun b64(bytes: ByteArray): String =
             Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+}
+
+/**
+ * 外挂字幕的时间换到播放时间轴上（[AdPlayback.timeline]）。「彻底移除」广告后视频变短了，可字幕文件还是原视频的时间，
+ * 不挪的话广告之后每一句都提前；整句落在被删掉的广告里的不输出。没删分片时原样交出去。
+ */
+@OptIn(UnstableApi::class)
+private class RemappedSubtitleParser(private val inner: SubtitleParser, private val ad: AdPlayback) : SubtitleParser {
+    override fun getCueReplacementBehavior(): Int = inner.cueReplacementBehavior
+
+    override fun parse(data: ByteArray, offset: Int, length: Int, outputOptions: SubtitleParser.OutputOptions, output: Consumer<CuesWithTiming>) {
+        inner.parse(data, offset, length, outputOptions, Consumer { cues -> remap(cues)?.let(output::accept) })
+    }
+
+    private fun remap(cues: CuesWithTiming): CuesWithTiming? {
+        val timeline = ad.timeline
+        if (timeline.identity) return cues
+        val startMs = cues.startTimeUs / 1000
+        val from = timeline.toPlayMs(startMs)
+        val to = timeline.toPlayMs(startMs + cues.durationUs / 1000)
+        if (to <= from) return null
+        return CuesWithTiming(cues.cues, from * 1000, (to - from) * 1000)
     }
 }
 

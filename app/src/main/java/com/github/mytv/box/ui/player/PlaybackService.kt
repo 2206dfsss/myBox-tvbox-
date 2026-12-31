@@ -60,7 +60,8 @@ class PlaybackService : Service() {
     private val callback = object : MediaSessionCompat.Callback() {
         override fun onPlay() { player?.play() }
         override fun onPause() { player?.pause() }
-        override fun onSeekTo(pos: Long) { player?.seekTo(pos) }
+        // 通知栏、锁屏、蓝牙耳机看到的进度一律是原视频时间（「彻底移除」广告后播放时间轴更短）
+        override fun onSeekTo(pos: Long) { player?.seekToSource(pos) }
         override fun onStop() {
             player?.pause()
             stopSelf()
@@ -86,8 +87,8 @@ class PlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_TOGGLE -> if (player?.isPlaying == true) player?.pause() else player?.play()
-            ACTION_REWIND -> player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) }
-            ACTION_FORWARD -> player?.let { p -> p.seekTo(p.currentPosition + 10_000) }
+            ACTION_REWIND -> player?.let { it.seekToSource((it.sourcePosition - 10_000).coerceAtLeast(0)) }
+            ACTION_FORWARD -> player?.let { p -> p.seekToSource(p.sourcePosition + 10_000) }
             ACTION_STOP -> {
                 player?.pause()
                 stopSelf()
@@ -140,7 +141,7 @@ class PlaybackService : Service() {
         val meta = pendingMeta
         loadArtwork(meta?.pic)
 
-        val duration = p.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
+        val duration = p.sourceDuration.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
         val playing = p.isPlaying
         updateLocks(p)
         val state = when {
@@ -165,7 +166,7 @@ class PlaybackService : Service() {
             setPlaybackState(
                 PlaybackStateCompat.Builder()
                     .setActions(actions)
-                    .setState(state, p.currentPosition.coerceAtLeast(0), if (playing) 1f else 0f)
+                    .setState(state, p.sourcePosition.coerceAtLeast(0), if (playing) 1f else 0f)
                     .build(),
             )
         }

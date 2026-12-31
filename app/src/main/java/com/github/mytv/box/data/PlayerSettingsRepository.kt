@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.github.mytv.box.tvbox.adblock.HlsAdRule
+import com.github.mytv.box.tvbox.adblock.HlsAdRules
 import com.github.mytv.box.tvbox.danmaku.DanmakuSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -175,14 +177,42 @@ data class PlayerSettings(
     val parseDefault: String = "",
     /** 播放时点出控制层显示的技术标签（分辨率、编码、HDR、声道…）。 */
     val videoTags: VideoTagPrefs = VideoTagPrefs(),
+    val adBlock: AdBlockPrefs = AdBlockPrefs(),
 ) {
     /** 旧字段的只读视图：仍按「是否自动换源」判断（设置页以前用 Boolean）。 */
     val autoChangeSource: Boolean get() = autoChangeMode != AutoChangeMode.Off
 }
 
-/** 用户为某部剧设的片头 / 片尾（毫秒）：[openingEndMs] 片头到这里结束，[endingLengthMs] 片尾的长度（最后 N 毫秒）。 */
-data class SkipTimes(val openingEndMs: Long = 0, val endingLengthMs: Long = 0) {
-    val isEmpty: Boolean get() = openingEndMs <= 0 && endingLengthMs <= 0
+/**
+ * 去广告方式（`player_adblock_mode`）。
+ * - [Skip]：列表原样交给播放器，播到规则命中的广告段直接跳过去（最多闪一下，可以撤销）；
+ * - [Remove]：在数据源里把广告分片从列表里删掉，广告完全不出现，时间轴变短。
+ */
+enum class AdBlockMode(val label: String) { Skip("自动跳过"), Remove("彻底移除") }
+
+/**
+ * 去广告（`player_adblock`）：认出 HLS 列表里拼进去的广告分片。规则来自配置自带的 m3u8 正则和用户学出来的 [rules]，
+ * 不内置规则库。
+ */
+data class AdBlockPrefs(
+    val enabled: Boolean = true,
+    val mode: AdBlockMode = AdBlockMode.Skip,
+    /** 允许「AI 找广告」：把这一集的列表结构摘要（不含播放地址）交给 myHarness 里配置的模型。 */
+    val ai: Boolean = false,
+    /** 一键学习、AI 归纳出来的规则。 */
+    val rules: List<HlsAdRule> = emptyList(),
+)
+
+/**
+ * 用户为某部剧设的片头 / 片尾（毫秒）：[openingEndMs] 片头到这里结束，[endingLengthMs] 片尾的长度（最后 N 毫秒）。
+ * [middles] 是在剧里标出来的片中广告（烙在正片里的那种），和片头片尾一样是原视频时间轴上的区间。
+ */
+data class SkipTimes(
+    val openingEndMs: Long = 0,
+    val endingLengthMs: Long = 0,
+    val middles: List<LongRange> = emptyList(),
+) {
+    val isEmpty: Boolean get() = openingEndMs <= 0 && endingLengthMs <= 0 && middles.isEmpty()
 }
 
 private val Context.playerStore by preferencesDataStore(name = "player_settings")
@@ -234,6 +264,11 @@ class PlayerSettingsRepository(private val context: Context) {
         val tagSize = intPreferencesKey("video_tags_size")
         val tagDisabled = stringPreferencesKey("video_tags_disabled")
         val tagUrl = stringPreferencesKey("video_tags_url")
+
+        val adBlock = booleanPreferencesKey("player_adblock")
+        val adBlockMode = intPreferencesKey("player_adblock_mode")
+        val adBlockAi = booleanPreferencesKey("player_adblock_ai")
+        val adBlockRules = stringPreferencesKey("player_adblock_rules")
     }
 
     val settings: Flow<PlayerSettings> = context.playerStore.data.map { it.toSettings() }.distinctUntilChanged()
@@ -264,6 +299,7 @@ class PlayerSettingsRepository(private val context: Context) {
     suspend fun setLive(transform: (LivePrefs) -> LivePrefs) = edit { it.copy(live = transform(it.live)) }
     suspend fun setAutoChangeMode(mode: AutoChangeMode) = edit { it.copy(autoChangeMode = mode) }
     suspend fun setVideoTags(transform: (VideoTagPrefs) -> VideoTagPrefs) = edit { it.copy(videoTags = transform(it.videoTags)) }
+    suspend fun setAdBlock(transform: (AdBlockPrefs) -> AdBlockPrefs) = edit { it.copy(adBlock = transform(it.adBlock)) }
 
     /** 兼容旧调用：true = 自动换源，false = 关。 */
     suspend fun setAutoChangeSource(enabled: Boolean) = setAutoChangeMode(if (enabled) AutoChangeMode.Auto else AutoChangeMode.Off)
@@ -292,6 +328,9 @@ class PlayerSettingsRepository(private val context: Context) {
     }
 
     suspend fun resetVideoTags() = edit { it.copy(videoTags = VideoTagPrefs()) }
+
+    /** 去广告组：开关、方式、AI、学出来的规则全部恢复默认（规则也一并清掉）。 */
+    suspend fun resetAdBlock() = edit { it.copy(adBlock = AdBlockPrefs()) }
 
     // ---- 同步（S23）：播放器内核、解码、渲染、外部播放器跟设备有关，不同步 ----
 
@@ -331,6 +370,10 @@ class PlayerSettingsRepository(private val context: Context) {
             put("video_tags_size", s.videoTags.size.name)
             put("video_tags_disabled", s.videoTags.disabledGroups.joinToString(","))
             put("video_tags_url", s.videoTags.configUrl)
+            put("player_adblock", s.adBlock.enabled.toString())
+            put("player_adblock_mode", s.adBlock.mode.name)
+            put("player_adblock_ai", s.adBlock.ai.toString())
+            put("player_adblock_rules", HlsAdRules.encode(s.adBlock.rules))
         }
     }
 
@@ -379,10 +422,17 @@ class PlayerSettingsRepository(private val context: Context) {
                 disabledGroups = v["video_tags_disabled"]?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: s.videoTags.disabledGroups,
                 configUrl = v["video_tags_url"] ?: s.videoTags.configUrl,
             ),
+            // 规则里是用户学出来的东西：对方传来的空列表或坏掉的 JSON 不覆盖本机已有的
+            adBlock = s.adBlock.copy(
+                enabled = b("player_adblock") ?: s.adBlock.enabled,
+                mode = v["player_adblock_mode"]?.let { n -> AdBlockMode.entries.firstOrNull { it.name == n } } ?: s.adBlock.mode,
+                ai = b("player_adblock_ai") ?: s.adBlock.ai,
+                rules = v["player_adblock_rules"]?.let(HlsAdRules::decode)?.takeIf { it.isNotEmpty() } ?: s.adBlock.rules,
+            ),
         )
     }
 
-    /** 某部剧的片头片尾（[seriesKey] 见 [seriesKey]）。 */
+    /** 某部剧的片头片尾和标出来的片中广告（[seriesKey] 见 [seriesKey]）。 */
     fun skipTimes(seriesKey: String): Flow<SkipTimes> {
         val key = skipKey(seriesKey)
         return context.playerStore.data.map { prefs -> parseSkip(prefs[key]) }.distinctUntilChanged()
@@ -391,7 +441,7 @@ class PlayerSettingsRepository(private val context: Context) {
     suspend fun setSkipTimes(seriesKey: String, times: SkipTimes) {
         val key = skipKey(seriesKey)
         context.playerStore.edit { prefs ->
-            if (times.isEmpty) prefs.remove(key) else prefs[key] = "${times.openingEndMs.coerceAtLeast(0)},${times.endingLengthMs.coerceAtLeast(0)}"
+            if (times.isEmpty) prefs.remove(key) else prefs[key] = encodeSkip(times)
         }
     }
 
@@ -437,6 +487,10 @@ class PlayerSettingsRepository(private val context: Context) {
         this[Keys.tagSize] = s.videoTags.size.ordinal
         this[Keys.tagDisabled] = s.videoTags.disabledGroups.sorted().joinToString(",")
         this[Keys.tagUrl] = s.videoTags.configUrl.trim()
+        this[Keys.adBlock] = s.adBlock.enabled
+        this[Keys.adBlockMode] = s.adBlock.mode.ordinal
+        this[Keys.adBlockAi] = s.adBlock.ai
+        this[Keys.adBlockRules] = HlsAdRules.encode(s.adBlock.rules.take(MAX_AD_RULES))
     }
 
     private fun Preferences.toSettings() = PlayerSettings(
@@ -488,17 +542,38 @@ class PlayerSettingsRepository(private val context: Context) {
             disabledGroups = this[Keys.tagDisabled]?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty(),
             configUrl = this[Keys.tagUrl].orEmpty(),
         ),
+        adBlock = AdBlockPrefs(
+            enabled = this[Keys.adBlock] ?: true,
+            mode = AdBlockMode.entries.getOrElse(this[Keys.adBlockMode] ?: 0) { AdBlockMode.Skip },
+            ai = this[Keys.adBlockAi] ?: false,
+            rules = this[Keys.adBlockRules]?.let(HlsAdRules::decode).orEmpty(),
+        ),
     )
 
     companion object {
+        /** 规则最多存这么多条（够用；再多也只是没人看的堆积）。 */
+        const val MAX_AD_RULES = 100
+
         /** 片头片尾按「站点 + 影片」记：同一部剧所有集共用。 */
         fun seriesKey(sourceKey: String, vodId: String): String = "$sourceKey|$vodId"
 
         private fun skipKey(seriesKey: String) = stringPreferencesKey("skip_" + md5(seriesKey))
 
-        private fun parseSkip(raw: String?): SkipTimes {
+        /** `片头,片尾,起-止|起-止`；第三段可以没有（旧版本只存前两个数）。 */
+        internal fun encodeSkip(t: SkipTimes): String {
+            val marks = t.middles.filter { !it.isEmpty() }.joinToString("|") { "${it.first}-${it.last + 1}" }
+            return "${t.openingEndMs.coerceAtLeast(0)},${t.endingLengthMs.coerceAtLeast(0)}" + if (marks.isEmpty()) "" else ",$marks"
+        }
+
+        internal fun parseSkip(raw: String?): SkipTimes {
             val parts = raw?.split(',') ?: return SkipTimes()
-            return SkipTimes(parts.getOrNull(0)?.toLongOrNull() ?: 0, parts.getOrNull(1)?.toLongOrNull() ?: 0)
+            val middles = parts.drop(2).flatMap { it.split('|') }.mapNotNull { range ->
+                val pair = range.split('-', limit = 2)
+                val a = pair.getOrNull(0)?.trim()?.toLongOrNull()
+                val b = pair.getOrNull(1)?.trim()?.toLongOrNull()
+                if (a == null || b == null || b <= a) null else a until b
+            }
+            return SkipTimes(parts.getOrNull(0)?.toLongOrNull() ?: 0, parts.getOrNull(1)?.toLongOrNull() ?: 0, middles)
         }
 
         private fun md5(s: String): String =

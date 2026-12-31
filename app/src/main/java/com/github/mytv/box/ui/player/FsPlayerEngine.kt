@@ -21,6 +21,7 @@ import com.debugly.fsplayer.player.misc.IMediaFormat
 import com.debugly.fsplayer.player.misc.ITrackInfo
 import com.github.mytv.box.component.ComponentManager
 import com.github.mytv.box.component.RuntimeComponent
+import com.github.mytv.box.data.AdBlockMode
 import com.github.mytv.box.data.AspectMode
 import com.github.mytv.box.data.PreparedSubtitle
 import com.github.mytv.box.diag.AppLog
@@ -103,6 +104,16 @@ class FsPlayerEngine(
             val cached = runCatching { fs?.videoCachedDuration ?: 0L }.getOrDefault(0L)
             return (pos + cached).coerceAtLeast(pos)
         }
+
+    /** 这次播放的去广告会话。「彻底移除」后播放时间轴比原视频短，进出内核的时间都要换算（见 [ad] 的 toSourceMs / toPlayMs）。 */
+    private var ad: AdPlayback? = null
+
+    private fun toPlay(sourceMs: Long): Long = ad?.toPlayMs(sourceMs) ?: sourceMs
+    private fun toSource(playMs: Long): Long = ad?.toSourceMs(playMs) ?: playMs
+
+    override val sourcePosition: Long get() = toSource(currentPosition)
+    override val sourceDuration: Long get() = if (liveValue) C.TIME_UNSET else durationMs.let { if (it == C.TIME_UNSET || it <= 0) it else toSource(it) }
+    override val sourceBufferedPosition: Long get() = toSource(bufferedPosition)
     override val isLive: Boolean get() = liveValue
     override val speed: Float get() = speedValue
     override val videoSize: VideoSize get() = videoSizeValue
@@ -125,12 +136,14 @@ class FsPlayerEngine(
     /** 正在检查要不要换成去掉图片的地址，这期间内核报的错误和播完都不算数。 */
     private var rechecking = false
 
+    /** [position]（和 [PlayableMedia.startPositionMs] 一样）是原视频时间轴上的位置。 */
     override fun open(media: PlayableMedia, keepPosition: Boolean) =
-        start(media, if (keepPosition) currentPosition else media.startPositionMs, media.url)
+        start(media, if (keepPosition) sourcePosition else media.startPositionMs, media.url)
 
-    /** [url] 平时就是 [media] 的地址，改走本地服务时才不同。 */
+    /** [url] 平时就是 [media] 的地址，改走本地服务时才不同。[position] 是原视频时间轴上的位置。 */
     private fun start(media: PlayableMedia, position: Long, url: String) {
         undisguised = url != media.url
+        if (url == media.url) ad = media.ad?.takeIf { it.url == media.url }
         rechecking = false
         current = media
         liveValue = media.live
@@ -172,6 +185,23 @@ class FsPlayerEngine(
                 fail("FSPlayer 不支持内联 DASH，切回 Media3 内核再试")
                 return@launch
             }
+            var playUrl = url
+            // 去广告：「彻底移除」把整个 HLS 改走本地服务，广告分片在路由里删（起播前列表已经看过一遍，时间轴的换算也就绪了）；
+            // 没删掉分片（没认出广告、列表改不了）就不绕本地服务。「自动跳过」不动列表，只多取一次列表来分析，内核照常联网
+            val session = media.ad?.takeIf { it.url == media.url && it.active && it.wanted }
+            if (session != null && !undisguised) {
+                val routed = if (session.prefs.mode == AdBlockMode.Remove) {
+                    withContext(Dispatchers.IO) { runCatching { undisguise.openCleaned(media.url, media.headers, session) }.getOrNull() }
+                } else {
+                    null
+                }
+                if (routed != null) {
+                    playUrl = routed
+                    undisguised = true
+                } else if (session.playlist == null) {
+                    withContext(Dispatchers.IO) { session.fetch(client, media.headers) }
+                }
+            }
             val hls = !undisguised && withContext(Dispatchers.IO) { isDisguisedHls(media) }
             val player = ensurePlayer() ?: return@launch
             runCatching {
@@ -185,7 +215,7 @@ class FsPlayerEngine(
                 // 画面可能在内核创建之前就挂好了（SurfaceView 回调早于组件下载完成），这里补挂一次
                 displayHolder?.let { player.setDisplay(it) } ?: surface?.let { player.setSurface(it) }
                 player.setScalingMode(scalingMode)
-                player.setDataSource(url)
+                player.setDataSource(playUrl)
                 player.prepareAsync()
             }.onFailure { e ->
                 needsReset = true
@@ -226,9 +256,11 @@ class FsPlayerEngine(
     }
 
     override fun seekTo(positionMs: Long) {
-        pendingSeekMs = positionMs.coerceAtLeast(0)
-        if (prepared) runCatching { fs?.seekTo(pendingSeekMs) }
+        pendingSeekMs = toSource(positionMs).coerceAtLeast(0)
+        if (prepared) runCatching { fs?.seekTo(positionMs.coerceAtLeast(0)) }
     }
+
+    override fun seekToSource(positionMs: Long) = seekTo(toPlay(positionMs))
 
     override fun seekToDefaultPosition() = seekTo(0)
 
@@ -361,7 +393,12 @@ class FsPlayerEngine(
         rechecking = true
         loadJob?.cancel()
         loadJob = scope.launch {
-            val clean = withContext(Dispatchers.IO) { runCatching { undisguise.open(media.url, media.headers) }.getOrNull() }
+            // 「彻底移除」时先走 openCleaned；它没删掉分片的话，这里只处理切片前面拼了图片的情况
+            val session = media.ad?.takeIf { it.url == media.url && it.active && it.wanted }
+            val clean = withContext(Dispatchers.IO) {
+                runCatching { if (session?.prefs?.mode == AdBlockMode.Remove) undisguise.openCleaned(media.url, media.headers, session) else null }.getOrNull()
+                    ?: runCatching { undisguise.open(media.url, media.headers, session) }.getOrNull()
+            }
             rechecking = false
             if (clean == null) return@launch otherwise()
             AppLog.i("FsPlayer", "切片前面拼了图片，经本地服务去掉后重新打开：${media.url}")
@@ -373,7 +410,7 @@ class FsPlayerEngine(
     private fun onReady(player: FSPlayer) {
         prepared = true
         durationMs = runCatching { player.duration }.getOrDefault(0L).takeIf { it > 0 } ?: C.TIME_UNSET
-        if (pendingSeekMs > 0) runCatching { player.seekTo(pendingSeekMs) }
+        if (pendingSeekMs > 0) runCatching { player.seekTo(toPlay(pendingSeekMs)) }
         runCatching { player.setSpeed(speedValue) }
         if (subtitleDelayMs != 0L) runCatching { player.setSubtitleExtraDelay(subtitleDelayMs / 1000f) }
         if (playWhenReadyState) runCatching { player.start() } else runCatching { player.pause() }

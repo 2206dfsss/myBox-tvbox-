@@ -52,6 +52,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.FastForward
@@ -117,6 +118,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation3.runtime.NavKey
 import com.github.mytv.box.AppContainer
+import com.github.mytv.box.data.AdBlockMode
+import com.github.mytv.box.data.AdBlockPrefs
 import com.github.mytv.box.data.ConfigState
 import com.github.mytv.box.data.DecoderMode
 import com.github.mytv.box.data.MediaFacts
@@ -136,6 +139,9 @@ import com.github.mytv.box.vod.TitleMatcher
 import com.github.mytv.box.playback.PlaybackControl
 import com.github.mytv.box.playback.PlaybackInfo
 import com.github.mytv.box.playback.PlaybackPanel
+import com.github.mytv.box.tvbox.adblock.HlsAdRule
+import com.github.mytv.box.tvbox.adblock.Learning
+import com.github.mytv.box.tvbox.adblock.RuleProposal
 import com.github.mytv.box.tvbox.sniff.Sniffer
 import com.github.mytv.box.ui.cast.CastMiniBar
 import com.github.mytv.box.ui.cast.CastPanelContent
@@ -297,11 +303,12 @@ private fun PlayerContent(
     val capture = remember { PlayerCapture() }
     LaunchedEffect(player, settings.subtitleDelayMs) { player.setSubtitleDelayMs(settings.subtitleDelayMs) }
 
-    // 播放中切内核：记住当前位置，停掉旧内核，新内核从这一秒接着播
+    // 播放中切内核：记住当前位置，停掉旧内核，新内核从这一秒接着播。
+    // 要不要接着播看 playWhenReady 而不是 isPlaying：刚起播还在缓冲时 isPlaying 也是 false，这时重开不该变成暂停
     fun switchKernel(target: PlaybackKernel) {
         if (target == kernel || !target.available) return
-        val position = player.currentPosition
-        playAfterOpen = player.isPlaying
+        val position = player.sourcePosition
+        playAfterOpen = player.playWhenReady
         player.pause()
         player.stop()
         resumeAt = position.coerceAtLeast(0)
@@ -314,6 +321,13 @@ private fun PlayerContent(
     DisposableEffect(thumbnailLoader) { onDispose { thumbnailLoader.release() } }
 
     val media = (ui.phase as? PlayerPhase.Ready)?.media
+    // 去广告：这次播放的会话（去广告关着、或者不是网络地址时为 null）。经过的每份列表都给它看一遍，认出来的广告段交给下面的跳过计划。
+    // 播放页里一律说「原视频时间」：进度、拖动、弹幕、片头片尾、遥控、记历史都是（[player.sourcePosition]），
+    // 「彻底移除」之后变短的播放时间轴只在内核里用，进出内核时由会话换算
+    val ad = media?.ad
+    val adState by remember(ad) { ad?.state ?: MutableStateFlow(AdState()) }.collectAsStateWithLifecycle()
+    val adPaused by remember(ad) { ad?.paused ?: MutableStateFlow(false) }.collectAsStateWithLifecycle()
+    val adPrefs by container.adBlock.prefs.collectAsStateWithLifecycle()
     var lastMedia by remember { mutableStateOf<PlayableMedia?>(null) }
     LaunchedEffect(player, media) {
         val m = media ?: return@LaunchedEffect
@@ -329,6 +343,38 @@ private fun PlayerContent(
         playAfterOpen = true
     }
     LaunchedEffect(media == null) { if (media == null) player.stop() }
+
+    // 去广告的设置变了（换了方式、打开 / 关掉、刚学出来一条规则）：列表要按新设置重取，换个会话从当前位置重开
+    var reopenTick by remember { mutableIntStateOf(0) }
+    var reopenPaused by remember { mutableStateOf(false) }
+    fun reopenAdBlock(paused: Boolean = false) {
+        reopenPaused = paused
+        reopenTick++
+    }
+    LaunchedEffect(reopenTick) {
+        if (reopenTick == 0) return@LaunchedEffect
+        resumeAt = player.sourcePosition.coerceAtLeast(0)
+        // 刚落下的重开可能还在缓冲（isPlaying 为 false）：按「想不想播」算，不然会把正在加载的播放成暂停
+        playAfterOpen = player.playWhenReady
+        vm.restartAdBlock(reopenPaused)
+    }
+    // 正在播的这份列表和当前的去广告设置对不上时（要删的没删、不该删的删了）重开一次。
+    // 换了会话之后的那一帧，界面上攒着的 adState / adPaused 还是上一个会话的：这里读当前会话自己的状态，
+    // 不然会接着再重开一次，而那时播放器已经被第一次重开归零了
+    LaunchedEffect(adPrefs, ad, adState.report, adState.removed, adState.fellBack, adPaused, media) {
+        val m = media ?: return@LaunchedEffect
+        val p = adPrefs ?: return@LaunchedEffect
+        val s = m.ad?.state?.value ?: AdState()
+        val paused = m.ad?.paused?.value ?: false
+        val stale = when {
+            !p.enabled -> s.removed
+            m.ad == null -> isRemoteUrl(m.url)
+            // 「彻底移除」：认出了广告、列表却没删（打开时还是「自动跳过」，或者刚取消暂停）
+            p.mode == AdBlockMode.Remove -> !s.removed && !s.fellBack && !paused && s.report?.blocks?.isNotEmpty() == true
+            else -> s.removed
+        }
+        if (stale) reopenAdBlock(paused)
+    }
 
     // 视频标签：目录先亮缓存再后台更新；实际参数来自播放内核，片名和地址用配置里的正则补来源 / 片源 / 语言
     val tagState by remember { container.videoTags.state }.collectAsStateWithLifecycle()
@@ -405,12 +451,12 @@ private fun PlayerContent(
         }
     }
 
-    fun duration() = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+    fun duration() = player.sourceDuration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
 
     fun saveNow() {
         val m = lastMedia ?: return
         if (m.live) return
-        val pos = player.currentPosition
+        val pos = player.sourcePosition
         val dur = duration()
         if (pos > 0) container.appScope.launch { vm.saveProgress(pos, dur) }
     }
@@ -428,7 +474,7 @@ private fun PlayerContent(
 
     fun seekBy(delta: Long) {
         val dur = duration()
-        player.seekTo(SeekAccel.clamp(player.currentPosition + delta, dur))
+        player.seekToSource(SeekAccel.clamp(player.sourcePosition + delta, dur))
         showToast(if (delta >= 0) "快进 ${delta / 1000} 秒" else "快退 ${-delta / 1000} 秒")
     }
 
@@ -456,7 +502,7 @@ private fun PlayerContent(
         val state = player.playbackState
         return PlaybackInfo(
             title = u.title, episodeName = u.episodeName.takeIf { u.isVod && it.isNotBlank() }, siteName = u.siteName.ifBlank { null }, pic = u.pic,
-            positionMs = player.currentPosition.coerceAtLeast(0), durationMs = duration(), playing = player.isPlaying,
+            positionMs = player.sourcePosition.coerceAtLeast(0), durationMs = duration(), playing = player.isPlaying,
             buffering = state == Player.STATE_BUFFERING, ended = state == Player.STATE_ENDED, ready = u.phase is PlayerPhase.Ready,
             siteKey = vodRoute?.siteKey, vodId = vodRoute?.vodId, flag = u.lineFlag.ifBlank { null },
             episodeIndex = u.episodeIndex, episodeCount = u.episodes.size,
@@ -494,7 +540,7 @@ private fun PlayerContent(
             }
 
             override fun seekTo(positionMs: Long) {
-                player.seekTo(SeekAccel.clamp(positionMs, duration()))
+                player.seekToSource(SeekAccel.clamp(positionMs, duration()))
                 poke()
             }
 
@@ -526,6 +572,7 @@ private fun PlayerContent(
                         else -> return false
                     }
                     PlaybackPanel.Subtitles -> panel = PlayerPanel.Subtitle
+                    PlaybackPanel.AdBlock -> panel = PlayerPanel.AdBlock
                 }
                 return true
             }
@@ -542,7 +589,7 @@ private fun PlayerContent(
         if (media == null) return@LaunchedEffect
         delay(300)
         container.remote.cast.takeHandback(playbackInfo().fullTitle)?.let { pos ->
-            player.seekTo(pos)
+            player.seekToSource(pos)
             player.play()
         }
     }
@@ -550,7 +597,7 @@ private fun PlayerContent(
         scope.launch {
             val pos = container.remote.cast.dlnaStop()
             container.remote.cast.takeHandback(playbackInfo().fullTitle)
-            if (pos != null) player.seekTo(pos)
+            if (pos != null) player.seekToSource(pos)
             player.play()
         }
     }
@@ -574,7 +621,7 @@ private fun PlayerContent(
     LaunchedEffect(seekCommitAt) {
         if (seekCommitAt <= 0) return@LaunchedEffect
         delay((seekCommitAt - now()).coerceAtLeast(0))
-        seekPreview?.let { player.seekTo(it) }
+        seekPreview?.let { player.seekToSource(it) }
         seekPreview = null
         seekCommitAt = 0
     }
@@ -598,7 +645,7 @@ private fun PlayerContent(
                 }
                 saveNow()
                 AppLog.e("Player", "播放出错：${lastMedia?.url.orEmpty()} $message")
-                vm.onError(message, player.currentPosition)
+                vm.onError(message, player.sourcePosition)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -622,8 +669,8 @@ private fun PlayerContent(
         onDispose {
             player.removeListener(listener)
             val m = lastMedia
-            val pos = player.currentPosition
-            val dur = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+            val pos = player.sourcePosition
+            val dur = player.sourceDuration.takeIf { it != C.TIME_UNSET } ?: 0L
             if (m != null && !m.live && pos > 0) container.appScope.launch { vm.saveProgress(pos, dur) }
         }
     }
@@ -648,7 +695,7 @@ private fun PlayerContent(
                 reported = false
                 continue
             }
-            val pos = player.currentPosition
+            val pos = player.sourcePosition
             if (!player.playWhenReady || player.playbackState != Player.STATE_BUFFERING || pos != lastPos) {
                 lastPos = pos
                 stalledSince = 0L
@@ -675,26 +722,35 @@ private fun PlayerContent(
     }
 
     // ------------------------------------------------------------------ 片头片尾、自动连播
-    val plan = SkipLogic.plan(ui.siteSkips, ui.userSkips, pb.duration)
+    // 去广告规则从列表里认出来的广告段（原视频时间轴）和片头片尾一起排进跳过计划，进度条上也标出来。
+    // 「彻底移除」生效后这些分片已经从列表里删掉了，不用再跳
+    val adRanges = adState.report?.rangesMs.orEmpty().takeIf { !adState.removed }.orEmpty()
+    val plan = SkipLogic.plan(ui.siteSkips, ui.userSkips, pb.duration, adRanges)
+    // 规则认出来的、手动标的广告要不要跳：去广告开着，而且这次播放没有暂停。和「跳过片头片尾」的开关互不相干
+    val adsOn = ad != null && !adPaused && adPrefs?.enabled == true
     var undone by remember(ui.episodeIndex, ui.lineFlag) { mutableStateOf(setOf<Long>()) }
     var autoNextLeft by remember(ui.episodeIndex) { mutableIntStateOf(-1) }
     var autoNextDismissed by remember(ui.episodeIndex) { mutableStateOf(false) }
-    LaunchedEffect(plan, settings.autoSkip, undone, media) {
+    LaunchedEffect(plan, settings.autoSkip, undone, media, adsOn) {
         if (media == null) return@LaunchedEffect
         while (true) {
             delay(500)
             if (!player.isPlaying) continue
-            val pos = player.currentPosition
-            if (settings.autoSkip) {
-                val target = SkipLogic.skipTarget(plan, pos)
-                if (target != null && target !in undone) {
-                    val from = pos
-                    player.seekTo(target)
-                    val what = if (plan.opening != null && target == plan.opening.last + 1) "片头" else "广告段"
-                    showToast("已跳过$what ${formatTime(target)}") {
-                        undone = undone + target
-                        player.seekTo(from)
-                    }
+            val pos = player.sourcePosition
+            val target = SkipLogic.skipTarget(plan, pos, settings.autoSkip, adsOn)
+            if (target != null && target !in undone) {
+                val from = pos
+                player.seekToSource(target)
+                val seconds = (target - pos) / 1000
+                val what = when {
+                    plan.opening != null && target == plan.opening.last + 1 -> "片头"
+                    // 进度回跳（撤销、拖动）时区间会重叠，算出来的秒数不对，就只说「广告」
+                    plan.isAdEnd(target) -> if (seconds in 1..600) "$seconds 秒广告" else "广告"
+                    else -> "广告段"
+                }
+                showToast("已跳过$what ${formatTime(target)}") {
+                    undone = undone + target
+                    player.seekToSource(from)
                 }
             }
             if (settings.autoNext && ui.hasNext && !autoNextDismissed && autoNextLeft < 0 && SkipLogic.inEnding(plan, pos, duration())) {
@@ -838,7 +894,7 @@ private fun PlayerContent(
                     if (pb.isLive) return@handler false
                     if (down) {
                         val dir = if (code == AndroidKeyEvent.KEYCODE_DPAD_LEFT || code == AndroidKeyEvent.KEYCODE_MEDIA_REWIND) -1 else 1
-                        val base = seekPreview ?: player.currentPosition
+                        val base = seekPreview ?: player.sourcePosition
                         seekPreview = SeekAccel.clamp(base + dir * SeekAccel.stepMs(stepMs, native.repeatCount), duration())
                         seekCommitAt = 0
                         poke()
@@ -849,7 +905,7 @@ private fun PlayerContent(
                 }
                 AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
                     if (up) {
-                        seekPreview?.let { player.seekTo(it); seekPreview = null; seekCommitAt = 0 }
+                        seekPreview?.let { player.seekToSource(it); seekPreview = null; seekCommitAt = 0 }
                         if (ConfirmKey.toggles(controls, player.isPlaying)) togglePlay()
                         poke()
                     }
@@ -857,7 +913,7 @@ private fun PlayerContent(
                 }
                 AndroidKeyEvent.KEYCODE_SPACE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                     if (up) {
-                        seekPreview?.let { player.seekTo(it); seekPreview = null; seekCommitAt = 0 }
+                        seekPreview?.let { player.seekToSource(it); seekPreview = null; seekCommitAt = 0 }
                         togglePlay()
                         poke()
                     }
@@ -906,7 +962,7 @@ private fun PlayerContent(
                 // 画中画、解析中和出错时不画弹幕（出错时画面停在最后一帧，弹幕也会定在那里）
                 if (!pipMode && ui.phase is PlayerPhase.Ready) {
                     DanmakuOverlay(
-                        ui.danmaku.items, position = { player.currentPosition }, playing = pb.isPlaying, prefs = danmakuPrefs,
+                        ui.danmaku.items, position = { player.sourcePosition }, playing = pb.isPlaying, prefs = danmakuPrefs,
                         topPaddingPx = with(density) { 8.dp.toPx() },
                     )
                 }
@@ -928,7 +984,7 @@ private fun PlayerContent(
                         onRelease = { longPressing = false },
                         onDragStart = { mode ->
                             when (mode) {
-                                DragMode.Seek -> player.currentPosition.toFloat()
+                                DragMode.Seek -> player.sourcePosition.toFloat()
                                 DragMode.Brightness -> brightness.value
                                 DragMode.Volume -> volume.value
                                 else -> 0f
@@ -944,7 +1000,7 @@ private fun PlayerContent(
                         },
                         onDragEnd = { mode ->
                             if (mode == DragMode.Seek) {
-                                seekPreview?.let { player.seekTo(it) }
+                                seekPreview?.let { player.seekToSource(it) }
                                 seekPreview = null
                             }
                             gestureLevel = null
@@ -981,24 +1037,113 @@ private fun PlayerContent(
             else -> "这部剧没有片头片尾信息，可以用下面的按钮自己设"
         }
 
+        // ------------------------------------------------------------------ 去广告面板
+        // 面板里的一次性状态：换一集就清掉；标记的起点存在这里，关掉面板再看广告也不会丢
+        var markStart by remember(ui.episodeIndex, ui.lineFlag) { mutableStateOf<Long?>(null) }
+        var adBusy by remember(ui.episodeIndex, ui.lineFlag) { mutableStateOf(false) }
+        var adLearned by remember(ui.episodeIndex, ui.lineFlag) { mutableStateOf<Learning.Learned?>(null) }
+        var adNotice by remember(ui.episodeIndex, ui.lineFlag) { mutableStateOf<String?>(null) }
+        var adProposals by remember(ui.episodeIndex, ui.lineFlag) { mutableStateOf<List<RuleProposal>>(emptyList()) }
+        val modelReady by produceState(false) { container.harness.store.state.collect { value = it.activeProfile != null } }
+        val adSnapshot = ad?.snapshot() ?: AdSnapshot(
+            enabled = adPrefs?.enabled ?: true, mode = adPrefs?.mode ?: AdBlockMode.Skip, paused = false, wanted = false,
+            applicable = false, ruleCount = adPrefs?.rules?.size ?: 0,
+        )
+        val adSummary = AdDoctor.explain(adSnapshot).title
+
+        fun setAdMode(mode: AdBlockMode) {
+            scope.launch { container.playerSettings.setAdBlock { it.copy(mode = mode) } }
+        }
+
+        fun setAdPaused(paused: Boolean) {
+            ad?.setPaused(paused)
+            // 「彻底移除」已经把广告从列表里删掉了：要暂停，得换回没删过的列表，从当前位置重开。
+            // 取消暂停时如果该删的没删，上面那句对账会自己重开
+            if (paused && adState.removed) reopenAdBlock(true)
+        }
+
+        /** 存下一条归纳出来（或模型给）的规则并让它生效：「彻底移除」要重新取列表，从当前位置重开；「自动跳过」把看过的列表再分析一遍。 */
+        fun saveAdRule(rule: HlsAdRule) {
+            adLearned = null
+            adProposals = adProposals.filterNot { it.rule == rule }
+            scope.launch {
+                vm.saveAdRule(rule)
+                if (adPrefs?.mode == AdBlockMode.Remove) reopenAdBlock(adPaused) else ad?.reanalyze()
+                adNotice = "已保存规则「${rule.name.ifBlank { "未命名" }}」，以后的同类片子会自动去掉。"
+            }
+        }
+
+        /** 标记广告的第二步：记下这一段，再试着从列表结构里归纳一条规则。 */
+        fun finishMark() {
+            val start = markStart ?: return
+            val end = player.sourcePosition
+            markStart = null
+            if (end - start < 1_000) {
+                adNotice = "标下的这段不到 1 秒，没有记。"
+                return
+            }
+            adLearned = null
+            adNotice = null
+            adBusy = true
+            scope.launch {
+                val mark = vm.markAd(start, end)
+                adBusy = false
+                // 和片头片尾一样按剧记：同一部剧的各集都跳这一段
+                val kept = if (mark.saved) "已经记下，这部剧的各集播到这一段都会自动跳过。" else ""
+                when (val learning = mark.learning) {
+                    is Learning.Learned -> adLearned = learning
+                    is Learning.Failed -> adNotice = when (learning.reason) {
+                        Learning.Reason.NoPlaylist -> "这个视频不是 m3u8 列表，归纳不出规则。"
+                        Learning.Reason.Outside -> "标的位置不在这一集的列表里，没有归纳规则。"
+                        Learning.Reason.TooLong -> "标下的这段占了全片的三分之一以上，太长了，没有归纳规则。"
+                        Learning.Reason.TooBroad -> "这一段和正片太像：能归纳出的规则会连带去掉正片，所以没有存规则。"
+                        Learning.Reason.NoEvidence -> "这一段和正片没有任何可以区分的特征，归纳不出规则。"
+                    } + kept
+                }
+            }
+        }
+
+        fun askModel() {
+            val session = ad ?: return
+            adBusy = true
+            adNotice = null
+            adProposals = emptyList()
+            scope.launch {
+                val result = if (vm.ensureAdPlaylist()) container.adBlock.askModel(session, container.harness, player.sourcePosition)
+                else Result.failure(IllegalStateException("拿不到这一集的列表"))
+                adBusy = false
+                result.onSuccess { list ->
+                    adProposals = list
+                    if (list.isEmpty()) adNotice = "模型没有给出站得住的规则：要么什么都不命中，要么和已经启用的规则一样。"
+                }.onFailure { adNotice = "模型没有答上来：${it.message}" }
+            }
+        }
+
         val panelContent: @Composable androidx.compose.foundation.layout.ColumnScope.(PlayerPanel) -> Unit = { p ->
             when (p) {
-                PlayerPanel.Episodes -> EpisodesContent(
-                    lines = ui.lines, lineFlag = ui.lineFlag, episodes = ui.episodes, current = ui.episodeIndex,
-                    onEpisode = ::playEpisode, onLine = { saveNow(); vm.switchLine(it) },
-                    skipInfo = skipInfo, autoSkip = settings.autoSkip,
-                    onAutoSkip = { v -> scope.launch { container.playerSettings.setAutoSkip(v) } },
-                    autoNext = settings.autoNext, onAutoNext = { v -> scope.launch { container.playerSettings.setAutoNext(v) } },
-                    onSetOpening = { vm.setOpeningEnd(player.currentPosition); showToast("片头结束设为 ${formatTime(player.currentPosition)}") },
-                    onSetEnding = { vm.setEndingStart(player.currentPosition, duration()); showToast("片尾开始设为 ${formatTime(player.currentPosition)}") },
-                    onClearSkips = { vm.clearSkips() },
-                )
-                PlayerPanel.Lines -> LinesContent(
-                    lines = ui.lines, lineFlag = ui.lineFlag, onLine = { saveNow(); panel = null; vm.switchLine(it) },
-                    urlIndex = ui.urlIndex, urlCount = ui.urlCount, onUrl = null,
-                    parseReason = ui.parseReason, parses = ui.parses, chosenParse = ui.chosenParse, stats = stats,
-                    onParse = { saveNow(); panel = null; vm.chooseParse(it) },
-                )
+                PlayerPanel.Episodes -> {
+                    EpisodesContent(
+                        lines = ui.lines, lineFlag = ui.lineFlag, episodes = ui.episodes, current = ui.episodeIndex,
+                        onEpisode = ::playEpisode, onLine = { saveNow(); vm.switchLine(it) },
+                        skipInfo = skipInfo, autoSkip = settings.autoSkip,
+                        onAutoSkip = { v -> scope.launch { container.playerSettings.setAutoSkip(v) } },
+                        autoNext = settings.autoNext, onAutoNext = { v -> scope.launch { container.playerSettings.setAutoNext(v) } },
+                        onSetOpening = { vm.setOpeningEnd(player.sourcePosition); showToast("片头结束设为 ${formatTime(player.sourcePosition)}") },
+                        onSetEnding = { vm.setEndingStart(player.sourcePosition, duration()); showToast("片尾开始设为 ${formatTime(player.sourcePosition)}") },
+                        onClearSkips = { vm.clearSkips() },
+                    )
+                    // 「发现广告」「本次播放关闭」跟着片头片尾走（设计文档 §6）
+                    adBlockEntry(adSummary) { panel = PlayerPanel.AdBlock }
+                }
+                PlayerPanel.Lines -> {
+                    LinesContent(
+                        lines = ui.lines, lineFlag = ui.lineFlag, onLine = { saveNow(); panel = null; vm.switchLine(it) },
+                        urlIndex = ui.urlIndex, urlCount = ui.urlCount, onUrl = null,
+                        parseReason = ui.parseReason, parses = ui.parses, chosenParse = ui.chosenParse, stats = stats,
+                        onParse = { saveNow(); panel = null; vm.chooseParse(it) },
+                    )
+                    if (!ui.isVod) adBlockEntry(adSummary) { panel = PlayerPanel.AdBlock }
+                }
                 PlayerPanel.Quality -> QualityContent(
                     qualities = ui.qualities, qualityIndex = ui.qualityIndex, onQuality = { vm.selectQuality(it) },
                     speed = speed, onSpeed = { speed = it }, longPressSpeed = settings.longPressSpeed,
@@ -1016,18 +1161,37 @@ private fun PlayerContent(
                     state = ui.danmaku, prefs = settings.danmaku,
                     onPrefs = { t -> scope.launch { container.playerSettings.setDanmaku(t) } },
                     onSearch = vm::searchDanmaku, onChoose = vm::chooseDanmaku,
-                    onSend = { vm.sendDanmaku(it, player.currentPosition) },
+                    onSend = { vm.sendDanmaku(it, player.sourcePosition) },
                 )
                 PlayerPanel.Info -> MediaInfoContent(
                     tracks = pb.tracks, videoFormat = pb.videoFormat, audioFormat = pb.audioFormat, videoSize = pb.videoSize,
                 )
+                PlayerPanel.AdBlock -> AdBlockContent(
+                    snapshot = adSnapshot, prefs = adPrefs ?: AdBlockPrefs(),
+                    marks = ui.userSkips.middles, canMark = vm.canSaveSkips, onRemoveMark = { vm.removeAdMark(it) },
+                    markStart = markStart,
+                    onMarkStart = {
+                        markStart = player.sourcePosition
+                        showToast("正在标记广告：广告播完时回到「去广告」按「到这里结束」")
+                    },
+                    onMarkEnd = ::finishMark, onMarkCancel = { markStart = null },
+                    busy = adBusy, learned = adLearned, notice = adNotice,
+                    onLearnedSave = { adLearned?.let { saveAdRule(it.rule) } }, onLearnedDrop = { adLearned = null },
+                    proposals = adProposals, modelReady = modelReady, onAskModel = ::askModel,
+                    onProposal = { p, use -> if (use) saveAdRule(p.rule) else adProposals = adProposals - p },
+                    onMode = ::setAdMode, onPause = ::setAdPaused,
+                    onConsent = { v ->
+                        adProposals = emptyList()
+                        scope.launch { container.playerSettings.setAdBlock { it.copy(ai = v) } }
+                    },
+                )
                 PlayerPanel.More -> MoreContent(
                     kernel = kernel, onKernel = ::switchKernel,
-                    decoder = decoder, onDecoder = { if (it != decoder) { resumeAt = player.currentPosition; decoder = it } },
+                    decoder = decoder, onDecoder = { if (it != decoder) { resumeAt = player.sourcePosition; decoder = it } },
                     render = render, onRender = { render = it },
                     timeStepSec = settings.timeStepSec, onTimeStep = { v -> scope.launch { container.playerSettings.setTimeStep(v) } },
                     passthrough = settings.audioPassthrough,
-                    onPassthrough = { v -> resumeAt = player.currentPosition; scope.launch { container.playerSettings.setAudioPassthrough(v) } },
+                    onPassthrough = { v -> resumeAt = player.sourcePosition; scope.launch { container.playerSettings.setAudioPassthrough(v) } },
                     sleep = sleep,
                     onSleep = { v ->
                         sleep = v
@@ -1057,12 +1221,18 @@ private fun PlayerContent(
                 PlayerPanel.Info -> "播放信息"
                 PlayerPanel.More -> "更多"
                 PlayerPanel.Cast -> "投屏"
+                PlayerPanel.AdBlock -> "去广告"
             }
         }
         val hasLines = ui.lines.size > 1 || ui.parseReason != null
         val functions: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector?, () -> Unit>> = buildList {
             if (ui.isVod) add(Triple("选集", Icons.AutoMirrored.Rounded.PlaylistPlay, { panel = PlayerPanel.Episodes }))
             if (hasLines) add(Triple("线路", Icons.Rounded.Route, { panel = PlayerPanel.Lines }))
+            // 去广告：电视的功能行按钮多，入口放在选集面板的「片头片尾」下面；直播、直链播放没有选集面板，才放一个按钮。
+            // 手机横屏够宽时也放一个，窄屏走选集面板
+            if (media != null && (!ui.isVod || (!isTv && maxWidth >= 760.dp))) {
+                add(Triple("去广告", Icons.Rounded.Block, { panel = PlayerPanel.AdBlock }))
+            }
             if (isTv && ui.qualities.size > 1) add(Triple("画质", Icons.Rounded.Hd, { panel = PlayerPanel.Quality }))
             // 设计稿 S10：功能按钮上直接显示当前值（字幕选中的语言、音轨）
             val textLabel = currentTrackLabel(pb.tracks, C.TRACK_TYPE_TEXT, "字幕")
@@ -1177,7 +1347,7 @@ private fun PlayerContent(
         if (danmakuInput) {
             DanmakuInputDialog(
                 onDismiss = { danmakuInput = false },
-                onSend = { text -> vm.sendDanmaku(text, player.currentPosition); danmakuInput = false },
+                onSend = { text -> vm.sendDanmaku(text, player.sourcePosition); danmakuInput = false },
             )
         }
         // 同名换源（S09）：电视 / 平板右侧面板，手机底部面板
@@ -1192,7 +1362,7 @@ private fun PlayerContent(
                     sourceKey = changeRoute.siteKey, vodId = changeRoute.vodId, updateTime = System.currentTimeMillis(),
                     siteName = ui.siteName, vodName = ui.title, vodPic = ui.pic,
                     flag = ui.lineFlag, episodeIndex = ui.episodeIndex, episodeName = ui.episodeName,
-                    positionMs = player.currentPosition, durationMs = player.duration.takeIf { it > 0 } ?: 0,
+                    positionMs = player.sourcePosition, durationMs = player.sourceDuration.takeIf { it > 0 } ?: 0,
                 ),
                 onPlay = { cand ->
                     changeSource = false
@@ -1203,7 +1373,7 @@ private fun PlayerContent(
                         VodPlayerRoute(
                             cand.site.key, cand.item.vodId, cand.item.vodName.ifBlank { ui.title },
                             cand.item.vodPic ?: ui.pic, flag, idx,
-                            player.currentPosition.takeIf { it > 0 },
+                            player.sourcePosition.takeIf { it > 0 },
                         ),
                     )
                 },
@@ -1230,7 +1400,7 @@ private fun PlayerContent(
                 ui = ui, pb = pb, video = video, overlayPhase = overlayPhase, controls = controls,
                 showBottomProgress = settings.showBottomProgress,
                 onBack = back, onToggle = ::togglePlay, onFullscreen = { fullscreen = true; fullscreenByUser = true },
-                onSeek = { player.seekTo(it) }, onSeekPreview = { seekPreview = it }, seekPreview = seekPreview,
+                onSeek = { player.seekToSource(it) }, onSeekPreview = { seekPreview = it }, seekPreview = seekPreview,
                 seekThumbnail = seekThumbnail,
                 markers = plan.markers(pb.duration), panelContent = panelContent, onNext = if (ui.hasNext) ({ playEpisode(ui.episodeIndex + 1) }) else null,
                 sourceLine = sourceLine, speed = speed, tags = videoTags,
@@ -1262,7 +1432,7 @@ private fun PlayerContent(
                         Text(ui.title, color = OnVideo, style = PlayerTitleStyle.copy(fontSize = 22.sp, lineHeight = 28.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (ui.subtitle.isNotBlank()) Text(ui.subtitle, color = OnVideoDim, style = MaterialTheme.typography.bodySmall)
                         VideoTagRow(videoTags, settings.videoTags.style, settings.videoTags.size)
-                        SeekBar(pb.position.takeIf { seekPreview == null } ?: seekPreview!!, pb.duration, pb.buffered, plan.markers(pb.duration), { seekPreview = it }, { player.seekTo(it) })
+                        SeekBar(pb.position.takeIf { seekPreview == null } ?: seekPreview!!, pb.duration, pb.buffered, plan.markers(pb.duration), { seekPreview = it }, { player.seekToSource(it) })
                         TimeLine(seekPreview ?: pb.position, pb.duration)
                         CenterControls(
                             pb.isPlaying, ::togglePlay, { seekBy(-stepMs) }, { seekBy(stepMs) },
@@ -1339,7 +1509,7 @@ private fun PlayerContent(
                                     Text(formatTime(seekPreview ?: pb.position), color = OnVideo, style = MaterialTheme.typography.labelLarge)
                                     SeekBar(
                                         seekPreview ?: pb.position, pb.duration, pb.buffered, plan.markers(pb.duration),
-                                        onSeekPreview = { seekPreview = it; poke() }, onSeek = { player.seekTo(it) },
+                                        onSeekPreview = { seekPreview = it; poke() }, onSeek = { player.seekToSource(it) },
                                         modifier = Modifier.weight(1f).padding(horizontal = 12.dp), focused = !tvRow,
                                     )
                                     Text(formatTime(pb.duration), color = OnVideo, style = MaterialTheme.typography.labelLarge)
@@ -1347,7 +1517,7 @@ private fun PlayerContent(
                             } else {
                                 SeekBar(
                                     seekPreview ?: pb.position, pb.duration, pb.buffered, plan.markers(pb.duration),
-                                    onSeekPreview = { seekPreview = it; poke() }, onSeek = { player.seekTo(it) },
+                                    onSeekPreview = { seekPreview = it; poke() }, onSeek = { player.seekToSource(it) },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }

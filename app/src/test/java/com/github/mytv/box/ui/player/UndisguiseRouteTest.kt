@@ -2,8 +2,17 @@ package com.github.mytv.box.ui.player
 
 import android.app.Application
 import android.net.Uri
+import com.github.mytv.box.data.AdBlockMode
+import com.github.mytv.box.data.AdBlockPrefs
 import com.github.mytv.box.tvbox.LocalRequest
 import com.github.mytv.box.tvbox.LocalResponse
+import com.github.mytv.box.tvbox.adblock.AdTarget
+import com.github.mytv.box.tvbox.adblock.HlsAdMatch
+import com.github.mytv.box.tvbox.adblock.HlsAdRule
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -32,10 +41,23 @@ class UndisguiseRouteTest {
     private val ts = ByteArray(188 * 20) { if (it % 188 == 0) 0x47 else (it % 40).toByte() }
     private val route = UndisguiseRoute { OkHttpClient() }
 
+    /** 片头广告：在别的服务器上。 */
+    private val headAd = HlsAdRule("head", match = HlsAdMatch(position = HlsAdMatch.POSITION_HEAD, crossHost = true))
+
+    /** 一次去广告的会话（「彻底移除」，认片头广告）。 */
+    private fun session(address: String): AdPlayback {
+        val prefs = MutableStateFlow(AdBlockPrefs(mode = AdBlockMode.Remove, rules = listOf(headAd)))
+        val engine = AdBlockEngine(AdStats.NONE, prefs, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        return AdPlayback(address, AdTarget(address, "site", "测试站"), engine, emptyList())
+    }
+
     private val bodies: Map<String, ByteArray> = mapOf(
         "/master.png" to "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv/media\n".toByteArray(),
         "/v/media" to "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\"\n#EXTINF:4,\n1.png\n#EXT-X-ENDLIST\n".toByteArray(),
         "/v/1.png" to png + ts,
+        // 片头 2 片广告（在别的服务器上），正片 10 片
+        "/v/ads" to ("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n" + (0 until 2).joinToString("") { "#EXTINF:15,\nhttps://ad.example.com/ad/$it.ts\n" } +
+            "#EXT-X-DISCONTINUITY\n" + (0 until 10).joinToString("") { "#EXTINF:9.6,\n1.png\n" } + "#EXT-X-ENDLIST\n").toByteArray(),
         "/plain" to "#EXTM3U\n#EXTINF:4,\n1.ts\n".toByteArray(),
         "/1.ts" to ts,
         "/cover.mp3" to ByteArray(4000) { 3 },
@@ -98,6 +120,26 @@ class UndisguiseRouteTest {
         assertNull(route.open(url("/plain"), emptyMap()))
         assertNull(route.open(url("/cover.mp3"), emptyMap()))
         assertNull(route.open(url("/missing"), emptyMap()))
+    }
+
+    @Test
+    fun `彻底移除时整份列表走本地服务，广告分片从列表里拿掉`() {
+        val ad = session(url("/v/ads"))
+        val local = route.openCleaned(url("/v/ads"), mapOf("Referer" to "https://site/"), ad)!!
+        // 起播前那一次就删掉了：时间轴的换算在播放开始前就绪
+        assertTrue(ad.state.value.removed)
+        assertEquals(2, ad.state.value.report!!.removedCount)
+        val lines = get(local).lines()
+        assertTrue(lines.toString(), lines.none { "ad.example.com" in it })
+        assertTrue(lines.toString(), lines.any { "#EXT-X-ENDLIST" in it })
+        // 留下的 10 片正片改走本地服务（去掉图片伪装）
+        val segments = lines.filter { it.startsWith("http") }
+        assertEquals(10, segments.size)
+        assertTrue(segments.toString(), segments.all { "/seg?u=" in it })
+        // 没认出广告的列表不绕本地服务
+        assertNull(route.openCleaned(url("/plain"), emptyMap(), session(url("/plain"))))
+        // 不是列表的地址不接
+        assertNull(route.openCleaned(url("/cover.mp3"), emptyMap(), ad))
     }
 
     @Test

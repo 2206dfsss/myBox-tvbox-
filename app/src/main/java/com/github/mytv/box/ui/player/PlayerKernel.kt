@@ -41,6 +41,14 @@ interface KernelPlayer {
     /** 只有 Media3 才有；媒体会话、画中画监听和调试浮层用。 */
     val exoPlayer: ExoPlayer? get() = null
 
+    /**
+     * 原视频时间轴上的位置和总时长。「彻底移除」广告后播放时间轴比原视频短，[currentPosition] / [duration] 是播放时间轴上的，
+     * 进度、历史、遥控、弹幕、用户设的片头片尾都按原视频记，所以用这几个。没去广告（或者只是跳过）时两边一样。
+     */
+    val sourcePosition: Long get() = currentPosition
+    val sourceDuration: Long get() = duration
+    val sourceBufferedPosition: Long get() = bufferedPosition
+
     fun addListener(listener: KernelListener)
     fun removeListener(listener: KernelListener)
     fun open(media: PlayableMedia, keepPosition: Boolean = false)
@@ -49,6 +57,9 @@ interface KernelPlayer {
     fun prepare()
     fun stop()
     fun seekTo(positionMs: Long)
+
+    /** 跳到原视频时间轴上的 [positionMs]（遥控、投屏回接、换源带过来的进度都是原视频时间）。 */
+    fun seekToSource(positionMs: Long) = seekTo(positionMs)
     fun seekToDefaultPosition()
     fun setPlaybackSpeed(speed: Float)
     fun setSubtitleDelayMs(delayMs: Long)
@@ -82,6 +93,9 @@ class Media3KernelPlayer(
     override val tracks: Tracks get() = p.currentTracks
     override val trackSelection: TrackSelectionParameters get() = p.trackSelectionParameters
     override val exoPlayer: ExoPlayer? get() = p as? ExoPlayer
+    override val sourcePosition: Long get() = engine?.sourcePosition() ?: p.currentPosition
+    override val sourceDuration: Long get() = p.duration.let { if (it == C.TIME_UNSET) it else engine?.toSourcePosition(it) ?: it }
+    override val sourceBufferedPosition: Long get() = engine?.toSourcePosition(p.bufferedPosition) ?: p.bufferedPosition
 
     private val listeners = mutableMapOf<KernelListener, Player.Listener>()
 
@@ -118,6 +132,7 @@ class Media3KernelPlayer(
     override fun prepare() = p.prepare()
     override fun stop() = p.stop()
     override fun seekTo(positionMs: Long) = p.seekTo(positionMs)
+    override fun seekToSource(positionMs: Long) = p.seekTo(engine?.toPlayPosition(positionMs) ?: positionMs)
     override fun seekToDefaultPosition() = p.seekToDefaultPosition()
     override fun setPlaybackSpeed(speed: Float) = p.setPlaybackSpeed(speed)
     override fun setSubtitleDelayMs(delayMs: Long) { engine?.subtitleDelay?.delayMs = delayMs }

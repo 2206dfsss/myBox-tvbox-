@@ -13,6 +13,8 @@ import com.github.mytv.box.data.SourceRepository
 import com.github.mytv.box.data.VodRepository
 import com.github.mytv.box.tvbox.Episode
 import com.github.mytv.box.tvbox.LocalEndpoint
+import com.github.mytv.box.tvbox.sniff.Sniffer
+import com.github.mytv.box.ui.player.AdBlockEngine
 import com.github.mytv.box.vod.db.DownloadDao
 import com.github.mytv.box.vod.db.DownloadState
 import com.github.mytv.box.vod.db.DownloadTask
@@ -48,8 +50,8 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * 点播下载（设计稿 S08「缓存」、S14「下载」）。与播放器解耦：
  * 1. 选集地址先走站点 play + JSON 解析拿到媒体地址（只能网页嗅探的暂不支持）；
- * 2. HLS：主列表挑最高画质 → 并发下载分片 / 密钥 / 初始化分片（可续传）→ 列表改写成本地相对路径；
- *    普通文件：`Range` 断点续传；
+ * 2. HLS：主列表挑最高画质 → 去广告（开着去广告时，列表里认出来的广告分片不下载）→ 并发下载分片 / 密钥 / 初始化分片
+ *    （可续传）→ 列表改写成本地相对路径；普通文件：`Range` 断点续传；
  * 3. WorkManager 前台任务执行（[DownloadWorker]），通知栏显示进度；
  * 4. 本地服务 `/download/<任务>/<文件>` 提供 Range 读取（[DownloadRoute]），播放走 `UrlPlayerRoute`，投屏也能用。
  *
@@ -62,6 +64,8 @@ class DownloadRepository(
     private val sources: SourceRepository,
     private val dao: DownloadDao,
     private val scope: CoroutineScope,
+    /** 去广告：下载时用它认出列表里的广告分片。没有时（测试）原样下载。 */
+    private val adBlock: AdBlockEngine? = null,
 ) {
     private val http = okHttp.newBuilder().cache(null).build()
     private val json = Json { ignoreUnknownKeys = true }
@@ -245,6 +249,7 @@ class DownloadRepository(
             playlistUrl = best.url
             text = fetchText(playlistUrl, headers)
         }
+        text = cleanAds(task, playlistUrl, text)
         val rewritten = M3u8.rewrite(text, playlistUrl)
         if (rewritten.segments.isEmpty()) throw IOException("播放列表里没有分片")
         // 先写改写后的列表和地址表：下载中也能边下边播（缺的分片由本地服务转到源地址）
@@ -283,6 +288,16 @@ class DownloadRepository(
         }
         report(force = true)
     }
+
+    /**
+     * 下载时去广告：开着去广告，就把列表里认出来的广告分片删掉（不下载），和播放设置里选的是「自动跳过」还是「彻底移除」无关。
+     * 没有规则管这个地址、列表里有改不了的结构时原样下载。
+     */
+    private fun cleanAds(task: DownloadTask, playlistUrl: String, text: String): String = runCatching {
+        val engine = adBlock ?: return text
+        val sniffer = Sniffer.from((sources.state.value as? ConfigState.Ready)?.config)
+        engine.session(playlistUrl, sniffer, task.siteKey, task.siteName)?.clean(text, playlistUrl) ?: text
+    }.getOrDefault(text)
 
     private suspend fun downloadFile(task: DownloadTask, dir: File, headers: Map<String, String>, onProgress: suspend (DownloadTask) -> Unit) {
         val target = File(dir, task.fileName)

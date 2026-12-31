@@ -67,7 +67,7 @@ internal fun DataSource.fill(out: ByteArray, from: Int, until: Int): Int {
 }
 
 /** 已经从数据源里读出来、还没交给上层的一段字节。 */
-private class Pushback(private val bytes: ByteArray, private var position: Int, private val limit: Int) {
+internal class Pushback(private val bytes: ByteArray, private var position: Int, private val limit: Int) {
     val isEmpty: Boolean get() = position >= limit
 
     fun read(target: ByteArray, offset: Int, length: Int): Int {
