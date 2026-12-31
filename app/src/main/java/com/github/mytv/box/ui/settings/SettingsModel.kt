@@ -1,6 +1,7 @@
 package com.github.mytv.box.ui.settings
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lan
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 enum class SettingsGroup(val id: String, val title: String, val icon: ImageVector, val intro: String) {
     Sources("sources", "源与配置", Icons.Rounded.Hub, "配置地址、直播地址、首页推荐。"),
     Playback("playback", "播放", Icons.Rounded.PlayCircle, "播放内核、解码和画面。站点可以单独指定播放器，优先于这里的设置。"),
+    AdBlock("adblock", "去广告", Icons.Rounded.Block, "HLS 播放列表里拼进去的广告分片（片头、片中、片尾）。规则来自配置，和你在播放时标出来的广告。"),
     VideoTags("videoTags", "视频标签", Icons.Rounded.Sell, "点出播放控制层时，在画面上显示分辨率、编码、HDR 和声道等标签。"),
     Parse("parse", "解析", Icons.Rounded.TravelExplore, "需要解析的线路先用哪个解析，以及每个解析最近的成功率。"),
     Live("live", "直播", Icons.Rounded.LiveTv, "直播源打开后的默认行为。"),

@@ -432,6 +432,18 @@ fun SettingsDialogHost(dialog: SettingsDialog?, ui: SettingsUiState, env: Settin
             confirmButton = { TextButton(onClick = { env.vm.clearStorage(dialog.entry.id); dismiss() }) { Text("清理") } },
             dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
         )
+        is SettingsDialog.ConfirmDeleteAdRule -> GlassAlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("删除这条去广告规则？") },
+            text = { Text("${dialog.rule.match.describe()}。删掉以后这类广告不再去掉；已经为某一集标过的位置不受影响。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    env.vm.launch { playerSettings.setAdBlock { p -> p.copy(rules = p.rules.filterNot { it.id == dialog.rule.id }) } }
+                    dismiss()
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
+        )
         SettingsDialog.SitePlayers -> {
             val sites = ui.readyConfig?.sites.orEmpty().filter { it.playerType >= 0 }
             GlassAlertDialog(

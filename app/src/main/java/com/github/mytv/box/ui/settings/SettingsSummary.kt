@@ -42,6 +42,7 @@ object SettingsSummary {
     fun of(group: SettingsGroup, s: SettingsSnapshot): String = when (group) {
         SettingsGroup.Sources -> sources(s)
         SettingsGroup.Playback -> playback(s)
+        SettingsGroup.AdBlock -> adBlock(s)
         SettingsGroup.VideoTags -> videoTags(s)
         SettingsGroup.Parse -> parse(s)
         SettingsGroup.Live -> live(s)
@@ -66,6 +67,12 @@ object SettingsSummary {
         if (s.player.decoder == DecoderMode.Hardware) "硬解码" else "软解码",
         if (s.player.render == RenderMode.Texture) "TextureView" else "SurfaceView",
     ).joinToString("，")
+
+    fun adBlock(s: SettingsSnapshot): String {
+        val a = s.player.adBlock
+        if (!a.enabled) return "已关闭"
+        return a.mode.label + if (a.rules.isNotEmpty()) "，${a.rules.size} 条规则" else ""
+    }
 
     fun videoTags(s: SettingsSnapshot): String {
         val t = s.player.videoTags

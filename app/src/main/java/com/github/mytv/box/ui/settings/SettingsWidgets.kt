@@ -30,7 +30,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,12 +43,15 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,9 +71,15 @@ import com.github.mytv.box.data.LiveApiRepository
 import com.github.mytv.box.data.MediaFacts
 import com.github.mytv.box.data.PaletteChoice
 import com.github.mytv.box.data.PlayerSettings
+import com.github.mytv.box.data.PlayerSettingsRepository
 import com.github.mytv.box.data.VideoTagEngine
+import com.github.mytv.box.tvbox.adblock.AdReport
+import com.github.mytv.box.tvbox.adblock.HlsAdRule
+import com.github.mytv.box.tvbox.adblock.HlsAdRules
 import com.github.mytv.box.tvbox.danmaku.DanmakuSettings
 import com.github.mytv.box.ui.components.AppIcon
+import com.github.mytv.box.ui.components.MarqueeText
+import com.github.mytv.box.ui.player.AdStats
 import com.github.mytv.box.ui.player.VideoTagRow
 import com.github.mytv.box.ui.theme.BrandSeed
 import com.github.mytv.box.ui.theme.LocalCoverSeed
@@ -78,6 +89,9 @@ import com.github.mytv.box.ui.theme.seedColorScheme
 import com.github.mytv.box.ui.theme.useDarkTheme
 import com.github.mytv.box.ui.vod.tvFocus
 import com.github.mytv.box.update.UpdateUiState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 // ---------------------------------------------------------------- 外观预览
 
@@ -356,6 +370,113 @@ private fun SourceLine(title: String, subtitle: String, onDelete: (() -> Unit)?)
 private fun hostOf(url: String): String = url.substringAfter("://").substringBefore('/').substringBefore('?').ifBlank { url.take(40) }
 
 private fun joinDot(vararg parts: String): String = parts.filter { it.isNotBlank() }.joinToString(" · ")
+
+// ---------------------------------------------------------------- 去广告
+
+private fun adHitText(hit: AdStats.Hit?): String? = hit?.let {
+    "命中 ${it.count} 次，最近 ${SimpleDateFormat("MM-dd HH:mm", Locale.ROOT).format(Date(it.lastAt))}"
+}
+
+/** 一条规则管哪些播放：按列表的主机、按站点，或者所有站点。 */
+private fun adScopeText(rule: HlsAdRule): String = when {
+    rule.scope.hosts.isNotEmpty() -> "对 ${rule.scope.hosts.joinToString(" / ")} 上的播放生效"
+    rule.scope.sites.isNotEmpty() -> "对 ${rule.scope.sites.size} 个站点生效"
+    else -> "对所有站点生效"
+}
+
+/**
+ * 学出来的去广告规则（设置 › 去广告）：开关、条件、来源、命中了多少次；导出 / 导入；配置规则的命中情况在最后。
+ * 命中次数存在本机的 SharedPreferences 里，不会变着通知界面，所以清空之后靠 [statsVersion] 重画一次。
+ */
+@Composable
+fun AdRulesCard(ui: SettingsUiState, env: SettingsEnv) {
+    val rules = ui.player.adBlock.rules
+    val engine = env.vm.container.adBlock
+    val context = LocalContext.current
+    var statsVersion by remember { mutableIntStateOf(0) }
+    val configHits = remember(statsVersion) { engine.hits(AdReport.LEGACY_RULE_ID) }
+    fun setRules(transform: (List<HlsAdRule>) -> List<HlsAdRule>) {
+        env.vm.launch { playerSettings.setAdBlock { p -> p.copy(rules = transform(p.rules)) } }
+    }
+    SettingsCard {
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            if (rules.isEmpty()) {
+                Text(
+                    "还没有学出来的规则。播放时遇到广告，在播放页的「去广告」面板里标出来，myBox 会从这一集的列表里归纳一条。",
+                    Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            rules.forEachIndexed { i, rule ->
+                if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                val hit = remember(rule.id, statsVersion) { engine.hits(rule.id) }
+                val origin = rule.siteName.takeIf(String::isNotBlank)?.let { "从「$it」学到的" }
+                    ?: if (rule.origin == HlsAdRule.ORIGIN_AI) "AI 归纳的" else "标记广告时学的"
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        MarqueeText(rule.name.ifBlank { "未命名规则" }, MaterialTheme.typography.titleSmall)
+                        Text(rule.match.describe(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            listOfNotNull(adScopeText(rule), origin, adHitText(hit)).joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = rule.enabled,
+                        onCheckedChange = { v -> setRules { list -> list.map { if (it.id == rule.id) it.copy(enabled = v) else it } } },
+                        modifier = Modifier.tvFocus(RoundedCornerShape(50)),
+                    )
+                    IconButton(onClick = { env.showDialog(SettingsDialog.ConfirmDeleteAdRule(rule)) }, modifier = Modifier.tvFocus(CircleShape)) {
+                        Icon(Icons.Rounded.Delete, "删除")
+                    }
+                }
+            }
+            configHits?.let { hit ->
+                Text(
+                    "配置自带的 m3u8 去广规则：${adHitText(hit)}",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, HlsAdRules.encode(rules))
+                            .putExtra(Intent.EXTRA_SUBJECT, "myBox 去广告规则")
+                        runCatching { context.startActivity(Intent.createChooser(send, "导出去广告规则").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    },
+                    enabled = rules.isNotEmpty(), modifier = Modifier.tvFocus(RoundedCornerShape(50)),
+                ) { Icon(Icons.Rounded.Share, null); Text("  导出") }
+                TextButton(
+                    onClick = {
+                        env.showDialog(
+                            SettingsDialog.Text(
+                                TextItem(
+                                    "adblock.import", "导入去广告规则",
+                                    "粘贴别处导出的规则（一段 JSON）。编号相同的规则会被覆盖，其余的加在后面",
+                                    text = "", placeholder = """[{"id":"learned_…"}]""", emptyLabel = "",
+                                    validate = { t -> if (HlsAdRules.decode(t).isEmpty()) "这里面没有认得出的规则" else null },
+                                    onSubmit = { t ->
+                                        val incoming = HlsAdRules.decode(t)
+                                        if (incoming.isNotEmpty()) setRules { list ->
+                                            (list.filterNot { old -> incoming.any { it.id == old.id } } + incoming).take(PlayerSettingsRepository.MAX_AD_RULES)
+                                        }
+                                    },
+                                ),
+                            ),
+                        )
+                    },
+                    modifier = Modifier.tvFocus(RoundedCornerShape(50)),
+                ) { Icon(Icons.Rounded.FileDownload, null); Text("  导入") }
+                TextButton(
+                    onClick = { engine.clearHits(); statsVersion++ },
+                    enabled = configHits != null || rules.any { engine.hits(it.id) != null },
+                    modifier = Modifier.tvFocus(RoundedCornerShape(50)),
+                ) { Text("清空命中统计") }
+            }
+        }
+    }
+}
 
 // ---------------------------------------------------------------- 关于与更新
 

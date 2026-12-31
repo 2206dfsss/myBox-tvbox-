@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.navigation3.runtime.NavKey
 import com.github.mytv.box.component.RuntimeComponent
+import com.github.mytv.box.data.AdBlockMode
 import com.github.mytv.box.data.AppNetwork
 import com.github.mytv.box.data.AspectMode
 import com.github.mytv.box.data.ColorSource
@@ -51,6 +52,7 @@ import com.github.mytv.box.data.VideoTagStyle
 import com.github.mytv.box.diag.AppLog
 import com.github.mytv.box.diag.LogPageRoute
 import com.github.mytv.box.tvbox.Doh
+import com.github.mytv.box.tvbox.adblock.HlsAdRule
 import com.github.mytv.box.tvbox.LocalEndpoint
 import com.github.mytv.box.tvbox.net.TvBoxNetwork
 import com.github.mytv.box.ui.feedback.AppLogRoute
@@ -89,6 +91,8 @@ sealed interface SettingsDialog {
     data class Choice(val item: ChoiceItem) : SettingsDialog
     data class Text(val item: TextItem) : SettingsDialog
     data class ConfirmReset(val group: SettingsGroup) : SettingsDialog
+    /** 删除一条学出来的去广告规则之前（设置 › 去广告）。 */
+    data class ConfirmDeleteAdRule(val rule: HlsAdRule) : SettingsDialog
     data object SitePlayers : SettingsDialog
     /** 切换更新通道前的警示（设计稿 S22）。 */
     data class ChannelSwitch(val target: UpdateChannel) : SettingsDialog
@@ -109,6 +113,7 @@ class SettingsItems(private val ui: SettingsUiState, private val env: SettingsEn
     fun of(group: SettingsGroup): List<SettingNode> = when (group) {
         SettingsGroup.Sources -> sources()
         SettingsGroup.Playback -> playback()
+        SettingsGroup.AdBlock -> adBlock()
         SettingsGroup.VideoTags -> videoTags()
         SettingsGroup.Parse -> parse()
         SettingsGroup.Live -> live()
@@ -435,6 +440,45 @@ class SettingsItems(private val ui: SettingsUiState, private val env: SettingsEn
                     "playback.sitePlayers", "${snap.sitesWithPlayer} 个站点指定了播放器", sitePlayersSummary(),
                     value = "查看", keywords = "playerType 站点 播放器",
                 ) { env.showDialog(SettingsDialog.SitePlayers) },
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------- 去广告
+
+    private fun adBlock(): List<SettingNode> {
+        val a = player.adBlock
+        return buildList {
+            add(
+                ToggleItem(
+                    "adblock.enabled", "HLS 去广告",
+                    "认出播放列表里拼进去的广告分片（片头、片中、片尾），播到时跳过去。没有规则管这个站点时什么都不做",
+                    a.enabled, keywords = "广告 去广 去广告 m3u8 ad 跳过 片头",
+                ) { v -> vm.launch { playerSettings.setAdBlock { it.copy(enabled = v) } } },
+            )
+            add(
+                ChoiceItem(
+                    "adblock.mode", "去广告方式",
+                    "「彻底移除」把广告分片从列表里删掉，不会缓冲、也不会闪一下；列表里有改不了的结构时，这一集退回自动跳过",
+                    options = AdBlockMode.entries.map { ChoiceOption(it.label) },
+                    selected = AdBlockMode.entries.indexOf(a.mode), enabled = a.enabled,
+                    keywords = "广告 移除 删除 跳过 片头 片尾",
+                ) { i -> vm.launch { playerSettings.setAdBlock { it.copy(mode = AdBlockMode.entries[i]) } } },
+            )
+            add(
+                ToggleItem(
+                    "adblock.ai", "AI 找规律",
+                    "播放页的「去广告」面板里可以把这一集列表的结构（主机、分片时长和位置，不含播放地址）交给 myHarness 里配置的模型，要回几条候选规则；点了「启用」才生效",
+                    a.ai, enabled = a.enabled, keywords = "AI 模型 广告 规则 myHarness 大模型",
+                ) { v -> vm.launch { playerSettings.setAdBlock { it.copy(ai = v) } } },
+            )
+            add(SettingSection("adblock.rules", "规则"))
+            add(
+                CustomItem(
+                    "adblock.list", "学出来的规则",
+                    "播放时用「标记广告」或「让模型找规律」得到的。配置里自带的 m3u8 去广规则不在这里，自动生效",
+                    value = "${a.rules.size} 条", keywords = "规则 列表 命中 删除 导出 导入 清空 统计",
+                ) { AdRulesCard(ui, env) },
             )
         }
     }

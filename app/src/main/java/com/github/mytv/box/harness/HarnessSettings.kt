@@ -1,6 +1,7 @@
 package com.github.mytv.box.harness
 
 import com.github.mytv.box.AppContainer
+import com.github.mytv.box.data.AdBlockMode
 import com.github.mytv.box.data.AspectMode
 import com.github.mytv.box.data.AutoChangeMode
 import com.github.mytv.box.data.ColorSource
@@ -300,6 +301,11 @@ private suspend fun settingsCatalog(c: AppContainer): List<SettingEntry> {
         toggle("playback.videoTags.enabled", "播放技术标签", "控制层显示分辨率、编码、HDR、声道", "播放", "videoTags", player.videoTags.enabled, "标签 技术 码率 分辨率 video tags") { c.playerSettings.setVideoTags { t -> t.copy(enabled = it) } },
         pick("playback.videoTags.style", "视频标签样式", "徽章或彩色文字", "播放", "videoTags", VideoTagStyle.entries.map { it.name to it.label }, player.videoTags.style.name, "标签 样式 徽章") { c.playerSettings.setVideoTags { t -> t.copy(style = VideoTagStyle.valueOf(it)) } },
         pick("playback.videoTags.size", "视频标签大小", "小、中、大", "播放", "videoTags", VideoTagSize.entries.map { it.name to it.label }, player.videoTags.size.name, "标签 大小") { c.playerSettings.setVideoTags { t -> t.copy(size = VideoTagSize.valueOf(it)) } },
+
+        // ---- 去广告 ----
+        toggle("adblock.enabled", "HLS 去广告", "按配置规则和学到的规则，跳过或移除 m3u8 播放列表里拼进去的广告分片", "去广告", "adblock", player.adBlock.enabled, "广告 去广 去广告 m3u8 ad 片头") { c.playerSettings.setAdBlock { p -> p.copy(enabled = it) } },
+        pick("adblock.mode", "去广告方式", "自动跳过（提示条上可以撤销）或彻底移除（从列表里删掉分片）", "去广告", "adblock", AdBlockMode.entries.map { it.name to it.label }, player.adBlock.mode.name, "广告 跳过 移除 删除 片头", "下次起播生效") { c.playerSettings.setAdBlock { p -> p.copy(mode = AdBlockMode.valueOf(it)) } },
+        toggle("adblock.ai", "AI 找规律", "允许在播放页把列表结构摘要交给 myHarness 配置的模型，归纳候选去广告规则", "去广告", "adblock", player.adBlock.ai, "AI 模型 广告 规则") { c.playerSettings.setAdBlock { p -> p.copy(ai = it) } },
     )
 }
 

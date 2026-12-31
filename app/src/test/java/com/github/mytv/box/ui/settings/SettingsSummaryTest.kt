@@ -1,6 +1,8 @@
 package com.github.mytv.box.ui.settings
 
 import com.github.mytv.box.data.AppSettings
+import com.github.mytv.box.data.AdBlockMode
+import com.github.mytv.box.data.AdBlockPrefs
 import com.github.mytv.box.data.ColorSource
 import com.github.mytv.box.data.DanmakuPrefs
 import com.github.mytv.box.data.DecoderMode
@@ -12,6 +14,7 @@ import com.github.mytv.box.data.RenderMode
 import com.github.mytv.box.data.SettingsRepository
 import com.github.mytv.box.data.PaletteChoice
 import com.github.mytv.box.data.ThemeMode
+import com.github.mytv.box.tvbox.adblock.HlsAdRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -84,6 +87,16 @@ class SettingsSummaryTest {
         assertEquals("保留 50 条历史", SettingsSummary.data(SettingsSnapshot(app = AppSettings(historyLimit = 50))))
         assertEquals("不记录历史", SettingsSummary.data(SettingsSnapshot(app = AppSettings(noHistory = true))))
         assertEquals("myBox 1.0（构建 128），有新版本", SettingsSummary.about(SettingsSnapshot(versionName = "1.0", versionCode = 128, hasUpdate = true)))
+    }
+
+    @Test
+    fun `去广告摘要写出方式和规则数`() {
+        assertEquals("自动跳过", SettingsSummary.of(SettingsGroup.AdBlock, SettingsSnapshot()))
+        val remove = SettingsSnapshot(
+            player = PlayerSettings(adBlock = AdBlockPrefs(mode = AdBlockMode.Remove, rules = listOf(HlsAdRule("r1"), HlsAdRule("r2")))),
+        )
+        assertEquals("彻底移除，2 条规则", SettingsSummary.of(SettingsGroup.AdBlock, remove))
+        assertEquals("已关闭", SettingsSummary.adBlock(SettingsSnapshot(player = PlayerSettings(adBlock = AdBlockPrefs(enabled = false)))))
     }
 
     @Test

@@ -16,7 +16,10 @@ import com.github.mytv.box.diag.LogcatReader
 import com.github.mytv.box.diag.Redactor
 import com.github.mytv.box.playback.PlaybackInfo
 import com.github.mytv.box.playback.PlaybackPanel
+import com.github.mytv.box.tvbox.adblock.HlsAdRule
 import com.github.mytv.box.ui.feedback.collectDiagnostics
+import com.github.mytv.box.ui.player.AdDoctor
+import com.github.mytv.box.ui.player.AdSnapshot
 import com.github.mytv.box.ui.player.PlaybackTrace
 import com.github.mytv.box.ui.theme.isTelevision
 import com.github.mytv.box.vod.SiteKind
@@ -71,6 +74,7 @@ object HarnessOpenTargets {
     val settingsGroups: Map<String, String> = mapOf(
         "sources" to "源与配置",
         "playback" to "播放",
+        "adblock" to "去广告",
         "videoTags" to "视频标签",
         "parse" to "解析",
         "live" to "直播",
@@ -170,6 +174,7 @@ class HarnessTools(private val context: Context, private val container: AppConta
         registry.register(SettingsPreviewTool(), 20_000)
         registry.register(SettingsApplyTool(), 20_000)
         registry.register(PlaybackSnapshotTool(), 20_000)
+        registry.register(AdStatusTool(), 20_000)
         registry.register(ParseTraceTool(), 20_000)
         registry.register(DiagnosticsReadTool(), 30_000)
         registry.register(LogsReadTool(), 20_000)
@@ -1162,6 +1167,70 @@ class HarnessTools(private val context: Context, private val container: AppConta
         }
     }
 
+    /** 「为什么还有广告」：去广告的状态和原因。和播放页「去广告」面板的状态卡是同一套说法（[AdDoctor]）。 */
+    private inner class AdStatusTool : ToolHandler {
+        override val spec = ToolSpec(
+            name = ToolNames.PLAYBACK_AD_STATUS,
+            description = "读取去广告（HLS 列表广告）的状态和原因：总开关、方式（自动跳过 / 彻底移除）、这次播放有没有暂停、有几条学出来的规则、有没有规则管这个列表的主机、这一集认出了几段共多少秒、已经删掉还是退回了跳过。返回里的 status / title / detail 就是「为什么还有广告」的结论。不含播放地址。要在播放页里标记广告，用 playback.control 的 show_adblock 打开去广告面板。",
+            inputSchema = objectSchema(),
+            risk = RiskLevel.ReadApp,
+            label = "读取去广告状态",
+        )
+
+        override suspend fun execute(args: JsonObject, ctx: ToolContext): ToolResult {
+            val prefs = container.playerSettings.settings.first().adBlock
+            val session = container.adBlock.current
+            val snapshot = session?.snapshot() ?: AdSnapshot(
+                enabled = prefs.enabled, mode = prefs.mode, paused = false, wanted = false,
+                applicable = false, ruleCount = prefs.rules.size,
+            )
+            val diagnosis = AdDoctor.explain(snapshot)
+            val report = snapshot.report
+            val data = buildJsonObject {
+                put("enabled", snapshot.enabled)
+                put("mode", snapshot.mode.name)
+                put("modeLabel", snapshot.mode.label)
+                put("paused", snapshot.paused)
+                put("rulesTotal", prefs.rules.size)
+                put("rulesEnabled", prefs.rules.count { it.enabled })
+                put("aiConsent", prefs.ai)
+                put("status", diagnosis.kind.name)
+                put("title", diagnosis.title)
+                put("detail", diagnosis.detail)
+                put("rulesForThisPlaylist", snapshot.wanted)
+                snapshot.playlistHost?.let { put("playlistHost", it) }
+                put("removed", snapshot.removed)
+                put("fellBack", snapshot.fellBack)
+                if (report != null) {
+                    put("adBlocks", report.blocks.size)
+                    put("adSegments", report.removedCount)
+                    put("adSeconds", Math.round(report.removedSec * 10) / 10.0)
+                    report.skip?.let { put("skipped", it.name) }
+                }
+                putJsonArray("rules") {
+                    prefs.rules.take(20).forEach { r ->
+                        addJsonObject {
+                            put("name", r.name)
+                            put("enabled", r.enabled)
+                            put("origin", if (r.origin == HlsAdRule.ORIGIN_AI) "ai" else "user")
+                            put("match", r.match.describe())
+                            put(
+                                "scope",
+                                when {
+                                    r.scope.hosts.isNotEmpty() -> "hosts: " + r.scope.hosts.joinToString(" / ")
+                                    r.scope.sites.isNotEmpty() -> "${r.scope.sites.size} 个站点"
+                                    else -> "所有站点"
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            val actions = listOf(NextAction("app.open", "打开设置 › 去广告", "settings:adblock"))
+            return ToolResult.ok("${diagnosis.title}。${diagnosis.detail}", data, actions)
+        }
+    }
+
     private fun traceJson(t: PlaybackTrace.Snapshot): JsonObject = buildJsonObject {
         put("at", t.at)
         put("route", t.route)
@@ -1363,11 +1432,11 @@ class HarnessTools(private val context: Context, private val container: AppConta
     private inner class PlaybackControlTool : ToolHandler {
         override val spec = ToolSpec(
             name = ToolNames.PLAYBACK_CONTROL,
-            description = "控制当前播放器，或打开线路 / 选集 / 字幕面板。命令绑定当前 sessionId；先读取 playback.get_snapshot 获取 sessionId。seek_to / seek_by 需要 value（毫秒）。",
+            description = "控制当前播放器，或打开线路 / 选集 / 字幕 / 去广告面板。命令绑定当前 sessionId；先读取 playback.get_snapshot 获取 sessionId。seek_to / seek_by 需要 value（毫秒，原视频时间）。",
             inputSchema = objectSchema(
                 "action" to stringSchema(
                     "播放控制动作",
-                    enum = listOf("play", "pause", "seek_to", "seek_by", "next", "previous", "show_episodes", "show_sources", "show_subtitles"),
+                    enum = listOf("play", "pause", "seek_to", "seek_by", "next", "previous", "show_episodes", "show_sources", "show_subtitles", "show_adblock"),
                 ),
                 "value" to numberSchema("seek_to 的目标毫秒或 seek_by 的增量毫秒", -3_600_000.0, 86_400_000.0),
                 "sessionId" to stringSchema("playback.get_snapshot 返回的 sessionId；不匹配时拒绝执行"),
@@ -1387,6 +1456,7 @@ class HarnessTools(private val context: Context, private val container: AppConta
             "show_episodes" -> "打开选集面板"
             "show_sources" -> "打开线路面板"
             "show_subtitles" -> "打开字幕面板"
+            "show_adblock" -> "打开去广告面板"
             else -> action
         }
 
@@ -1428,6 +1498,7 @@ class HarnessTools(private val context: Context, private val container: AppConta
                     "show_episodes" -> control.showPanel(PlaybackPanel.Episodes)
                     "show_sources" -> control.showPanel(PlaybackPanel.Sources)
                     "show_subtitles" -> control.showPanel(PlaybackPanel.Subtitles)
+                    "show_adblock" -> control.showPanel(PlaybackPanel.AdBlock)
                     else -> false
                 }
             }

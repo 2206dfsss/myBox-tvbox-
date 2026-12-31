@@ -176,6 +176,7 @@ class SettingsViewModel(val container: AppContainer, private val context: Contex
         when (group) {
             SettingsGroup.Sources -> settings.resetSourcesGroup()
             SettingsGroup.Playback -> playerSettings.resetPlayback()
+            SettingsGroup.AdBlock -> playerSettings.resetAdBlock()
             SettingsGroup.VideoTags -> playerSettings.resetVideoTags()
             SettingsGroup.Parse -> playerSettings.resetParse()
             SettingsGroup.Live -> { playerSettings.resetLive(); settings.resetLiveGroup() }

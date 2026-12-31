@@ -12,4 +12,14 @@ class AgentsTest {
         assertTrue(ToolNames.LOGS_READ in DefaultAgents.find(DefaultAgents.DOCTOR).toolNames)
         assertTrue(Skills.builtIn.first { it.id == Skills.PLAYBACK_TRIAGE }.tools.contains(ToolNames.LOGS_READ))
     }
+
+    @Test
+    fun `广告没去掉找播放医生，问去广告的设置归设置助手`() {
+        assertEquals(DefaultAgents.DOCTOR, AutoRouter.pick("为什么还有广告"))
+        assertEquals(DefaultAgents.DOCTOR, AutoRouter.pick("广告没跳过去"))
+        assertEquals(DefaultAgents.SETTINGS, AutoRouter.pick("去广告的开关在哪"))
+        assertEquals(DefaultAgents.SETTINGS, AutoRouter.pick("怎么把去广告改成彻底移除"))
+        assertTrue(ToolNames.PLAYBACK_AD_STATUS in DefaultAgents.find(DefaultAgents.DOCTOR).toolNames)
+        assertTrue(Skills.builtIn.first { it.id == Skills.PLAYBACK_TRIAGE }.tools.contains(ToolNames.PLAYBACK_AD_STATUS))
+    }
 }
